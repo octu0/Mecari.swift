@@ -36,7 +36,7 @@ struct MecariText: Sendable {
     let offsets: [Int]
     let categories: [UInt8]
     let properties: [CodePointProperties]
-    let urlTypes: [UrlSpanType]
+    let urlTypes: [URLSpanType]
 
     init(_ text: String) {
         var builtScalars: [UInt32] = []
@@ -61,7 +61,7 @@ struct MecariText: Sendable {
         self.offsets = builtOffsets
         self.categories = builtCategories
         self.properties = builtProperties
-        self.urlTypes = UrlMatcher.buildCodePointUrlTypes(
+        self.urlTypes = URLMatcher.buildCodePointURLTypes(
             scalars: builtScalars,
             properties: builtProperties
         )
@@ -131,14 +131,14 @@ struct MecariText: Sendable {
     }
 }
 
-/// Code-point span where `beginWs` includes preceding whitespace and `begin` starts at the surface.
+/// Code-point span where `beginWS` includes preceding whitespace and `begin` starts at the surface.
 struct Span: Equatable, Sendable {
-    var beginWs: Int
+    var beginWS: Int
     var begin: Int
     var end: Int
 
-    init(beginWs: Int, begin: Int, end: Int) {
-        self.beginWs = beginWs
+    init(beginWS: Int, begin: Int, end: Int) {
+        self.beginWS = beginWS
         self.begin = begin
         self.end = end
     }
@@ -146,7 +146,7 @@ struct Span: Equatable, Sendable {
     @inline(__always)
     static func notFound() -> Span {
         Span(
-            beginWs: 0,
+            beginWS: 0,
             begin: 0,
             end: 0
         )
@@ -292,23 +292,23 @@ struct Lattice: Sendable {
 
     mutating func insertSpan(_ span: Span) -> Int {
         insert(
-            begin: span.beginWs,
+            begin: span.beginWS,
             surfaceBegin: span.begin,
             end: span.end
         )
     }
 
-    mutating func cloneNode(_ sourceId: Int) -> Int {
-        let source = nodes[sourceId]
-        let clonedId = insert(
+    mutating func cloneNode(_ sourceID: Int) -> Int {
+        let source = nodes[sourceID]
+        let clonedID = insert(
             begin: source.begin,
             surfaceBegin: source.surfaceBegin,
             end: source.end
         )
-        nodes[clonedId].attributes = source.attributes
-        nodes[clonedId].semioticType = source.semioticType
-        nodes[clonedId].parts = source.parts
-        return clonedId
+        nodes[clonedID].attributes = source.attributes
+        nodes[clonedID].semioticType = source.semioticType
+        nodes[clonedID].parts = source.parts
+        return clonedID
     }
 
     @inline(__always)
@@ -337,43 +337,43 @@ struct Lattice: Sendable {
         )
     }
 
-    mutating func addConstraint(from leftId: Int, to rightId: Int) {
-        if nodes[rightId].prevConstraints.contains(leftId) != true {
-            nodes[rightId].prevConstraints.append(leftId)
+    mutating func addConstraint(from leftID: Int, to rightID: Int) {
+        if nodes[rightID].prevConstraints.contains(leftID) != true {
+            nodes[rightID].prevConstraints.append(leftID)
         }
     }
 
-    mutating func optimizePrevConstraints(of rightId: Int) {
-        let boundary = nodes[rightId].begin
-        if nodes[rightId].prevConstraints.count == endNodes[boundary].count {
-            nodes[rightId].prevConstraints.removeAll(keepingCapacity: false)
+    mutating func optimizePrevConstraints(of rightID: Int) {
+        let boundary = nodes[rightID].begin
+        if nodes[rightID].prevConstraints.count == endNodes[boundary].count {
+            nodes[rightID].prevConstraints.removeAll(keepingCapacity: false)
         }
     }
 
-    /// Removes edges between `leftIds` and `rightIds` (`TextLatticeWithPrevConstraints::RemoveEdges`), deleting any right node that loses every incoming edge.
-    mutating func removeEdges(from leftIds: Set<Int>, to rightIds: [Int]) {
-        if leftIds.isEmpty || rightIds.isEmpty {
+    /// Removes edges between `leftIDs` and `rightIDs` (`TextLatticeWithPrevConstraints::RemoveEdges`), deleting any right node that loses every incoming edge.
+    mutating func removeEdges(from leftIDs: Set<Int>, to rightIDs: [Int]) {
+        if leftIDs.isEmpty || rightIDs.isEmpty {
             return
         }
-        let boundary = nodes[rightIds[0]].begin
+        let boundary = nodes[rightIDs[0]].begin
         let allLeftNodes = endNodes[boundary]
         var orphans: [Int] = []
 
-        for rightId in rightIds {
-            if nodes[rightId].prevConstraints.isEmpty {
+        for rightID in rightIDs {
+            if nodes[rightID].prevConstraints.isEmpty {
                 var allowedPredecessors: [Int] = []
-                for leftId in allLeftNodes where leftIds.contains(leftId) != true {
-                    allowedPredecessors.append(leftId)
+                for leftID in allLeftNodes where leftIDs.contains(leftID) != true {
+                    allowedPredecessors.append(leftID)
                 }
                 if allowedPredecessors.isEmpty {
-                    orphans.append(rightId)
+                    orphans.append(rightID)
                 } else {
-                    nodes[rightId].prevConstraints = allowedPredecessors
+                    nodes[rightID].prevConstraints = allowedPredecessors
                 }
             } else {
-                nodes[rightId].prevConstraints.removeAll { leftIds.contains($0) }
-                if nodes[rightId].prevConstraints.isEmpty {
-                    orphans.append(rightId)
+                nodes[rightID].prevConstraints.removeAll { leftIDs.contains($0) }
+                if nodes[rightID].prevConstraints.isEmpty {
+                    orphans.append(rightID)
                 }
             }
         }
@@ -396,8 +396,8 @@ struct Lattice: Sendable {
     }
 
     @inline(__always)
-    func hasEdge(from leftId: Int, to rightId: Int) -> Bool {
-        isFullyConnectedLeft(rightId) || nodes[rightId].prevConstraints.contains(leftId)
+    func hasEdge(from leftID: Int, to rightID: Int) -> Bool {
+        isFullyConnectedLeft(rightID) || nodes[rightID].prevConstraints.contains(leftID)
     }
 
     mutating func deleteNodes(_ ids: [Int]) {
@@ -450,29 +450,29 @@ struct Lattice: Sendable {
             id == bos || 0 <= nodes[id].prev
         }
 
-        func selectBestPredecessor(for rightId: Int) {
-            nodes[rightId].prev = -1
+        func selectBestPredecessor(for rightID: Int) {
+            nodes[rightID].prev = -1
             var bestScore: Float = 0
             var bestPredecessor = -1
-            let nodeScore = nodes[rightId].score
-            for leftId in prevNodes(of: rightId) where isReachable(leftId) {
-                let candidateScore = nodes[leftId].backtraceScore + nodeScore
+            let nodeScore = nodes[rightID].score
+            for leftID in prevNodes(of: rightID) where isReachable(leftID) {
+                let candidateScore = nodes[leftID].backtraceScore + nodeScore
                 if bestPredecessor < 0 || bestScore < candidateScore {
                     bestScore = candidateScore
-                    bestPredecessor = leftId
+                    bestPredecessor = leftID
                 }
             }
             if 0 <= bestPredecessor {
-                nodes[rightId].prev = bestPredecessor
-                nodes[rightId].backtraceScore = bestScore
+                nodes[rightID].prev = bestPredecessor
+                nodes[rightID].backtraceScore = bestScore
             }
         }
 
         let length = text.count()
         if 0 < length {
             for end in 1...length {
-                for rightId in endNodes[end] {
-                    selectBestPredecessor(for: rightId)
+                for rightID in endNodes[end] {
+                    selectBestPredecessor(for: rightID)
                 }
             }
         }

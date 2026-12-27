@@ -133,17 +133,17 @@ public struct MecariAnalyzer: Sendable {
             return []
         }
         var lattice = buildScoredLattice(normalized)
-        let bestIds = lattice.decode()
+        let bestIDs = lattice.decode()
         if let scorer = accentScorer {
             let predictedAccents = scorer.predictAccents(
                 in: lattice,
-                bestNodeIds: bestIds,
+                bestNodeIDs: bestIDs,
                 suffixWords: suffixWords
             )
             var output: [MecariToken] = []
-            output.reserveCapacity(bestIds.count)
-            for (nodeIdx, nodeId) in bestIds.enumerated() {
-                let node = lattice.nodes[nodeId]
+            output.reserveCapacity(bestIDs.count)
+            for (nodeIdx, nodeID) in bestIDs.enumerated() {
+                let node = lattice.nodes[nodeID]
                 let accentsForNode = predictedAccents[nodeIdx]
                 var subwords: [MecariSubword] = []
                 subwords.reserveCapacity(node.parts.count)
@@ -157,7 +157,7 @@ public struct MecariAnalyzer: Sendable {
                 }
                 output.append(
                     MecariToken(
-                        surface: lattice.surface(of: nodeId),
+                        surface: lattice.surface(of: nodeID),
                         subwords: subwords,
                         hasPrecedingSpace: node.surfaceBegin != node.begin
                     )
@@ -166,10 +166,10 @@ public struct MecariAnalyzer: Sendable {
             return output
         }
 
-        return bestIds.map { nodeId in
-            let node = lattice.nodes[nodeId]
+        return bestIDs.map { nodeID in
+            let node = lattice.nodes[nodeID]
             return MecariToken(
-                surface: lattice.surface(of: nodeId),
+                surface: lattice.surface(of: nodeID),
                 subwordPronunciations: node.parts.map(\.pron),
                 hasPrecedingSpace: node.surfaceBegin != node.begin
             )
@@ -187,18 +187,18 @@ public struct MecariAnalyzer: Sendable {
         let global = features.analyzeGlobal(lattice)
         var output = "#S\t\(normalized)\n"
         for begin in 0..<lattice.size() {
-            for nodeId in lattice.beginNodes[begin] {
-                let node = lattice.nodes[nodeId]
+            for nodeID in lattice.beginNodes[begin] {
+                let node = lattice.nodes[nodeID]
                 var collector = FeatureDebugCollector(indexer: features.indexer)
                 features.populateFeatures(
                     in: lattice,
-                    nodeId: nodeId,
+                    nodeID: nodeID,
                     global: global,
                     into: &collector
                 )
                 let pronText = node.parts.map(\.pron).joined(separator: " ")
-                let onBestPath = if bestSet.contains(nodeId) { 1 } else { 0 }
-                output += "N\t\(node.begin)\t\(node.end)\t\(lattice.surface(of: nodeId))\t\(pronText)\t\(node.score)\t\(onBestPath)\n"
+                let onBestPath = if bestSet.contains(nodeID) { 1 } else { 0 }
+                output += "N\t\(node.begin)\t\(node.end)\t\(lattice.surface(of: nodeID))\t\(pronText)\t\(node.score)\t\(onBestPath)\n"
                 for keyLine in collector.matchedKeys {
                     output += "F\t\(keyLine)\n"
                 }

@@ -73,10 +73,10 @@ struct TimesTests {
                             && (node.semioticType == SemioticType.timeOfDay24.rawValue
                                 || node.semioticType == SemioticType.timeOfDay12.rawValue)
                     }
-                    .map { nodeId, node in
+                    .map { nodeID, node in
                         (
                             type: node.semioticType,
-                            surface: pop.lattice.surface(of: nodeId),
+                            surface: pop.lattice.surface(of: nodeID),
                             pron: node.parts.map(\.pron).joined(separator: " ")
                         )
                     }
@@ -86,7 +86,7 @@ struct TimesTests {
 
     // Verifies 24h and 12h clock verbalization, Latin AM/PM affixes, `ごご` suppression, seconds, and `TimeZoneData` + UTC offset / LSEQ fallback.
     @Test
-    func populatesClockTimesAmPmAndTimeZones() throws {
+    func populatesClockTimesAMPMAndTimeZones() throws {
         let tzBytes = try Self.buildTimeZoneDataBytes()
 
         let basic = try Self.populateTimeNodes("15:30", tzBytes: tzBytes, outputType: .pronunciation)

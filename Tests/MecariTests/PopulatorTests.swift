@@ -85,9 +85,9 @@ struct PopulatorTests {
                 )
                 pop.populateAll()
 
-                let bestIds = pop.lattice.decode()
-                let surfaces = bestIds.map { pop.lattice.surface(of: $0) }
-                let readings = bestIds.map { pop.lattice.nodes[$0].concatenatedPron() }
+                let bestIDs = pop.lattice.decode()
+                let surfaces = bestIDs.map { pop.lattice.surface(of: $0) }
+                let readings = bestIDs.map { pop.lattice.nodes[$0].concatenatedPron() }
                 #expect(surfaces == ["Obama", "'s"])
                 #expect(readings == ["おばま", "ず"])
 
@@ -102,11 +102,11 @@ struct PopulatorTests {
                     foreignToKana: nil
                 )
                 urlPop.populateAll()
-                let hasDomainLseq = urlPop.lattice.beginNodes[0].contains { id in
+                let hasDomainLSEQ = urlPop.lattice.beginNodes[0].contains { id in
                     urlPop.lattice.surface(of: id) == "abcde"
                         && urlPop.lattice.nodes[id].attributes.contains(.lseq)
                 }
-                #expect(hasDomainLseq)
+                #expect(hasDomainLSEQ)
             }
         }
     }

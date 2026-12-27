@@ -16,7 +16,7 @@ public struct FuriganaSpan: Equatable, Sendable {
 /// Reading-to-pronunciation, Tenji-reading, particle `は->わ`, Romaji-boundary, and furigana span converters.
 public enum PronConverter {
     private enum ConversionMode {
-        case hyojungoTts
+        case hyojungoTTS
         case tenji
     }
 
@@ -43,10 +43,10 @@ public enum PronConverter {
                     if let existing = built[current].children.first(where: { $0.0 == byte }) {
                         current = existing.1
                     } else {
-                        let nextId = built.count
+                        let nextID = built.count
                         built.append(ExceptionTrieNode(prons: [], children: []))
-                        built[current].children.append((byte, nextId))
-                        current = nextId
+                        built[current].children.append((byte, nextID))
+                        current = nextID
                     }
                 }
                 built[current].prons = prons
@@ -200,7 +200,7 @@ public enum PronConverter {
 
     /// Heuristically converts a Hiragana/Katakana reading to standard spoken pronunciation (`おう->おー`, `えい->えー`, `を->お`, `ぢ/づ->じ/ず`).
     public static func heuristicToPronunciation(_ reading: String) -> String {
-        heuristicConvert(reading, mode: .hyojungoTts)
+        heuristicConvert(reading, mode: .hyojungoTTS)
     }
 
     /// Heuristically converts a Hiragana/Katakana reading to Tenji pronunciation (`おう->おー`, `うう->うー`, preserving `えい` and `を`).
@@ -218,7 +218,7 @@ public enum PronConverter {
             surface: surface,
             reading: reading,
             aligner: aligner,
-            mode: .hyojungoTts
+            mode: .hyojungoTTS
         )
     }
 
@@ -556,7 +556,7 @@ public enum PronConverter {
                 break
             }
             switch mode {
-            case .hyojungoTts:
+            case .hyojungoTTS:
                 switch v {
                 case 0x3065:
                     v = 0x305A
@@ -681,7 +681,7 @@ public enum PronConverter {
         }
     }
 
-    private static func isKanjiOrSingleAsciiAlpha(_ text: String) -> Bool {
+    private static func isKanjiOrSingleASCIIAlpha(_ text: String) -> Bool {
         if text.isEmpty {
             return false
         }
@@ -745,7 +745,7 @@ public enum PronConverter {
                 prev = currentReading
                 continue
             }
-            if isKanjiOrSingleAsciiAlpha(currentSurface) != true {
+            if isKanjiOrSingleASCIIAlpha(currentSurface) != true {
                 if currentReading == "ー" && isSinglePureVowelKana(currentSurface) {
                     currentReading = toStrictHiragana(currentSurface)
                 }
@@ -887,18 +887,18 @@ public enum PronConverter {
                 }
                 return nil
             }
-            let pCp = prefixScalars[pIdx].value
-            let tCp = pronScalars[tIdx].value
-            if pCp == tCp {
+            let pCP = prefixScalars[pIdx].value
+            let tCP = pronScalars[tIdx].value
+            if pCP == tCP {
                 pIdx += 1
                 tIdx += 1
                 continue
             }
-            if pCp == 0x30FC {
+            if pCP == 0x30FC {
                 pIdx += 1
                 continue
             }
-            if tCp == 0x30FC {
+            if tCP == 0x30FC {
                 tIdx += 1
                 continue
             }

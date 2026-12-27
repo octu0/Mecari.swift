@@ -261,7 +261,7 @@ struct ShrunkArray: @unchecked Sendable {
 struct FeatureLookupCacheView: @unchecked Sendable {
     static let maxBuckets = 1 << 26
     static let defaultHashMultiplier: UInt32 = 2_654_435_761
-    static let invalidFeatureId: UInt32 = UInt32.max
+    static let invalidFeatureID: UInt32 = UInt32.max
 
     enum LookupResult: Equatable {
         case hitFound(Int)
@@ -319,7 +319,7 @@ struct FeatureLookupCacheView: @unchecked Sendable {
         let fp0 = readUInt32LE(entriesBytes, at: bucketByteOffset + 0)
         if fp0 == fingerprint {
             let id0 = readUInt32LE(entriesBytes, at: bucketByteOffset + 4)
-            if id0 == Self.invalidFeatureId {
+            if id0 == Self.invalidFeatureID {
                 return .hitMissing
             }
             return .hitFound(Int(id0))
@@ -328,7 +328,7 @@ struct FeatureLookupCacheView: @unchecked Sendable {
         let fp1 = readUInt32LE(entriesBytes, at: bucketByteOffset + 8)
         if fp1 == fingerprint {
             let id1 = readUInt32LE(entriesBytes, at: bucketByteOffset + 12)
-            if id1 == Self.invalidFeatureId {
+            if id1 == Self.invalidFeatureID {
                 return .hitMissing
             }
             return .hitFound(Int(id1))

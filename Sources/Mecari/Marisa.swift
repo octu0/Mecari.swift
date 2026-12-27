@@ -208,12 +208,12 @@ struct MarisaFlatVector: @unchecked Sendable {
 
 struct MarisaSearchState {
     var queryPosition: Int
-    var nodeId: Int
+    var nodeID: Int
     var restoredKey: [UInt8]
 
     init() {
         self.queryPosition = 0
-        self.nodeId = 0
+        self.nodeID = 0
         self.restoredKey = []
     }
 }
@@ -347,13 +347,13 @@ struct MarisaTrie: Sendable {
                 return nil
             }
         }
-        if top.terminals.bit(at: state.nodeId) != true {
+        if top.terminals.bit(at: state.nodeID) != true {
             return nil
         }
-        return top.terminals.rank1(state.nodeId)
+        return top.terminals.rank1(state.nodeID)
     }
 
-    /// All keys that match a prefix of `query`, ordered from shortest to longest: `(byteLength, keyId)`.
+    /// All keys that match a prefix of `query`, ordered from shortest to longest: `(byteLength, keyID)`.
     func commonPrefixSearch(_ query: UnsafeRawBufferPointer) -> [(length: Int, id: Int)] {
         let top = levels[rootLevelIndex]
         var matches: [(length: Int, id: Int)] = []
@@ -365,8 +365,8 @@ struct MarisaTrie: Sendable {
             if findChild(inLevel: rootLevelIndex, query: query, state: &state) != true {
                 return matches
             }
-            if top.terminals.bit(at: state.nodeId) {
-                matches.append((length: state.queryPosition, id: top.terminals.rank1(state.nodeId)))
+            if top.terminals.bit(at: state.nodeID) {
+                matches.append((length: state.queryPosition, id: top.terminals.rank1(state.nodeID)))
             }
         }
         return matches
@@ -382,27 +382,27 @@ struct MarisaTrie: Sendable {
     func reverseLookup(_ id: Int) -> [UInt8] {
         let top = levels[rootLevelIndex]
         var state = MarisaSearchState()
-        state.nodeId = top.terminals.select1(id)
-        if state.nodeId == 0 {
+        state.nodeID = top.terminals.select1(id)
+        if state.nodeID == 0 {
             return []
         }
         while true {
-            if top.links.bit(at: state.nodeId) {
+            if top.links.bit(at: state.nodeID) {
                 let startCount = state.restoredKey.count
                 restoreLink(
                     inLevel: rootLevelIndex,
                     state: &state,
-                    link: top.linkTarget(for: state.nodeId)
+                    link: top.linkTarget(for: state.nodeID)
                 )
                 state.restoredKey[startCount...].reverse()
             } else {
-                state.restoredKey.append(top.bases[state.nodeId])
+                state.restoredKey.append(top.bases[state.nodeID])
             }
-            if state.nodeId <= top.numL1Nodes {
+            if state.nodeID <= top.numL1Nodes {
                 state.restoredKey.reverse()
                 return state.restoredKey
             }
-            state.nodeId = top.louds.select1(state.nodeId) - state.nodeId - 1
+            state.nodeID = top.louds.select1(state.nodeID) - state.nodeID - 1
         }
     }
 
@@ -412,22 +412,22 @@ struct MarisaTrie: Sendable {
         state: inout MarisaSearchState
     ) -> Bool {
         let level = levels[levelIndex]
-        var loudsPosition = level.louds.select0(state.nodeId) + 1
+        var loudsPosition = level.louds.select0(state.nodeID) + 1
         if level.louds.bit(at: loudsPosition) != true {
             return false
         }
-        state.nodeId = loudsPosition - state.nodeId - 1
+        state.nodeID = loudsPosition - state.nodeID - 1
         var linkRank = -1
         repeat {
-            if level.links.bit(at: state.nodeId) {
+            if level.links.bit(at: state.nodeID) {
                 if linkRank < 0 {
-                    linkRank = level.links.rank1(state.nodeId)
+                    linkRank = level.links.rank1(state.nodeID)
                 } else {
                     linkRank += 1
                 }
                 let beforePosition = state.queryPosition
                 let target = level.linkTargetWithRank(
-                    for: state.nodeId,
+                    for: state.nodeID,
                     linkRank: linkRank
                 )
                 if matchLink(inLevel: levelIndex, query: query, state: &state, link: target) {
@@ -437,12 +437,12 @@ struct MarisaTrie: Sendable {
                     return false
                 }
             } else {
-                if level.bases[state.nodeId] == query[state.queryPosition] {
+                if level.bases[state.nodeID] == query[state.queryPosition] {
                     state.queryPosition += 1
                     return true
                 }
             }
-            state.nodeId += 1
+            state.nodeID += 1
             loudsPosition += 1
         } while level.louds.bit(at: loudsPosition)
         return false

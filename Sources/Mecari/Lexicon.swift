@@ -103,9 +103,9 @@ struct Lexicon: Sendable {
         spellings.lookup(spelling)
     }
 
-    func entries(for spellingId: Int) -> [[PronPart]] {
-        let pronListId = spellingToPronList.value(at: spellingId)
-        let encodedBytes = pronLists.reverseLookup(pronListId)
+    func entries(for spellingID: Int) -> [[PronPart]] {
+        let pronListID = spellingToPronList.value(at: spellingID)
+        let encodedBytes = pronLists.reverseLookup(pronListID)
         return Self.decodeEntries(encodedBytes)
     }
 

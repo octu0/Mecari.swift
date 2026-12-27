@@ -9,7 +9,7 @@ enum BasePrefixedDigitsVerbalization {
     private static let baseSuffixElongated = VerbalPart.withAccent("しんすー", accent: 0, spelling: "進数")
     private static let baseSuffixReading = VerbalPart.withAccent("しんすう", accent: 0, spelling: "進数")
 
-    static func verbalizeAsciiLetter(_ codePoint: UInt32) -> VerbalPart? {
+    static func verbalizeASCIILetter(_ codePoint: UInt32) -> VerbalPart? {
         let upper: UInt32
         if 0x41 <= codePoint && codePoint <= 0x5A {
             upper = codePoint
@@ -25,10 +25,10 @@ enum BasePrefixedDigitsVerbalization {
         return VerbalPart.withAccent(pron, accent: 1, spelling: spelling)
     }
 
-    static func verbalizeAsciiLetters(_ text: String) -> [VerbalPart] {
+    static func verbalizeASCIILetters(_ text: String) -> [VerbalPart] {
         var result: [VerbalPart] = []
         for scalar in text.unicodeScalars {
-            if let part = verbalizeAsciiLetter(scalar.value) {
+            if let part = verbalizeASCIILetter(scalar.value) {
                 result.append(part)
             }
         }
@@ -85,7 +85,7 @@ enum BasePrefixedDigitsVerbalization {
                 continue
             }
             let isHexLetter = (0x41 <= cp && cp <= 0x46) || (0x61 <= cp && cp <= 0x66)
-            if isHexLetter, let letterPart = verbalizeAsciiLetter(cp) {
+            if isHexLetter, let letterPart = verbalizeASCIILetter(cp) {
                 result.append(letterPart)
                 continue
             }
@@ -98,7 +98,7 @@ enum BasePrefixedDigitsVerbalization {
 /// Binary, octal, and hexadecimal base-prefixed digit lattice population.
 extension Populator {
     @inline(__always)
-    private static func isAsciiAlphanumericScalar(_ cp: UInt32) -> Bool {
+    private static func isASCIIAlphanumericScalar(_ cp: UInt32) -> Bool {
         (0x30 <= cp && cp <= 0x39)
             || (0x41 <= cp && cp <= 0x5A)
             || (0x61 <= cp && cp <= 0x7A)
@@ -111,11 +111,11 @@ extension Populator {
             || span.isDecimalPart() {
             return false
         }
-        if span.span.beginWs == 0 || span.span.beginWs != span.span.begin {
+        if span.span.beginWS == 0 || span.span.beginWS != span.span.begin {
             return true
         }
         let prev = lattice.text.scalars[span.span.begin - 1]
-        return 0xFF < prev || Self.isAsciiAlphanumericScalar(prev) != true
+        return 0xFF < prev || Self.isASCIIAlphanumericScalar(prev) != true
     }
 
     private func isValidBasePrefixedEnd(_ endPosition: Int) -> Bool {
@@ -124,7 +124,7 @@ extension Populator {
             return true
         }
         let next = text.scalars[endPosition]
-        return 0xFF < next || Self.isAsciiAlphanumericScalar(next) != true
+        return 0xFF < next || Self.isASCIIAlphanumericScalar(next) != true
     }
 
     mutating func populateBasePrefixedDigits(_ spans: [NumericSpan]) {
@@ -173,7 +173,7 @@ extension Populator {
             outputType: outputType
         ) {
             let merged = Span(
-                beginWs: zeroSpan.span.beginWs,
+                beginWS: zeroSpan.span.beginWS,
                 begin: zeroSpan.span.begin,
                 end: digitsSpan.span.end
             )
@@ -205,7 +205,7 @@ extension Populator {
             outputType: outputType
         ) {
             let merged = Span(
-                beginWs: zeroSpan.span.beginWs,
+                beginWS: zeroSpan.span.beginWS,
                 begin: zeroSpan.span.begin,
                 end: digitsSpan.span.end
             )
@@ -239,7 +239,7 @@ extension Populator {
             outputType: outputType
         ) {
             let merged = Span(
-                beginWs: zeroSpan.span.beginWs,
+                beginWS: zeroSpan.span.beginWS,
                 begin: zeroSpan.span.begin,
                 end: cursor
             )

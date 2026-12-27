@@ -114,7 +114,7 @@ enum TestBinaryBuilders {
                 if let existing = trieNodes[current].children.first(where: { $0.0 == byte }) {
                     current = existing.1
                 } else {
-                    let nextId = trieNodes.count
+                    let nextID = trieNodes.count
                     trieNodes.append(
                         TrieNode(
                             byteLabel: byte,
@@ -122,9 +122,9 @@ enum TestBinaryBuilders {
                             children: []
                         )
                     )
-                    trieNodes[current].children.append((byte, nextId))
+                    trieNodes[current].children.append((byte, nextID))
                     trieNodes[current].children.sort { $0.0 < $1.0 }
-                    current = nextId
+                    current = nextID
                 }
             }
             trieNodes[current].isTerminal = true
@@ -133,9 +133,9 @@ enum TestBinaryBuilders {
         var bfsOrder: [Int] = [0]
         var queueIndex = 0
         while queueIndex < bfsOrder.count {
-            let oldId = bfsOrder[queueIndex]
+            let oldID = bfsOrder[queueIndex]
             queueIndex += 1
-            for child in trieNodes[oldId].children {
+            for child in trieNodes[oldID].children {
                 bfsOrder.append(child.1)
             }
         }
@@ -148,8 +148,8 @@ enum TestBinaryBuilders {
         var bases: [UInt8] = []
         var terminalOnes = 0
 
-        for bfsId in 0..<nodeCount {
-            let node = trieNodes[bfsOrder[bfsId]]
+        for bfsID in 0..<nodeCount {
+            let node = trieNodes[bfsOrder[bfsID]]
             bases.append(node.byteLabel)
             terminalBits.append(node.isTerminal)
             if node.isTerminal {
@@ -276,11 +276,11 @@ enum TestBinaryBuilders {
                 let sTrie = try MarisaTrie(bytes: sRaw)
                 let pTrie = try MarisaTrie(bytes: pRaw)
                 for (word, encoded) in zip(words.map(\.0), encodedLists) {
-                    guard let sId = sTrie.lookup(word),
-                          let pId = pTrie.lookupBytes(encoded) else {
+                    guard let sID = sTrie.lookup(word),
+                          let pID = pTrie.lookupBytes(encoded) else {
                         throw MecariError.invalidModelFormat("test lexicon trie lookup failed")
                     }
-                    mapping[sId] = pId
+                    mapping[sID] = pID
                 }
             }
         }
@@ -458,8 +458,8 @@ enum TestBinaryBuilders {
         )
 
         var allRawFeatures: [([UInt8], Float)] = stringFeatures.map { (Array($0.0.utf8), $0.1) }
-        for ((leftGid, rightGid), weight) in edgeFeatures {
-            let combined = (UInt64(leftGid + numSpellings) << 32) | UInt64(rightGid + numSpellings)
+        for ((leftGID, rightGID), weight) in edgeFeatures {
+            let combined = (UInt64(leftGID + numSpellings) << 32) | UInt64(rightGID + numSpellings)
             var keyBytes: [UInt8] = []
             appendUInt64LE(combined, to: &keyBytes)
             allRawFeatures.append((keyBytes, weight))

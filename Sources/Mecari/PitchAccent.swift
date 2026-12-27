@@ -74,11 +74,11 @@ struct AccentPhraseBeginRuleIterator: Sendable {
 /// Trellis state encoding `(downPitchMora, phraseStart)` in `0..63`, `afterDownPitch = 64`, and `null = 255`.
 struct JapaneseAccentState: Equatable, Sendable {
     static let maxRepresentableMoraCount = 31
-    static let afterDownPitchId: UInt8 = 64
-    static let nullId: UInt8 = 255
+    static let afterDownPitchID: UInt8 = 64
+    static let nullID: UInt8 = 255
 
-    static let afterDownPitch = JapaneseAccentState(id: afterDownPitchId)
-    static let null = JapaneseAccentState(id: nullId)
+    static let afterDownPitch = JapaneseAccentState(id: afterDownPitchID)
+    static let null = JapaneseAccentState(id: nullID)
 
     let id: UInt8
 
@@ -88,7 +88,7 @@ struct JapaneseAccentState: Equatable, Sendable {
 
     init(phraseStart: Bool, downPitchMora: UInt8, isAfterDownPitch: Bool) {
         if phraseStart != true && downPitchMora == 0 && isAfterDownPitch {
-            self.id = Self.afterDownPitchId
+            self.id = Self.afterDownPitchID
         } else {
             let startBit: UInt8 = if phraseStart { 1 } else { 0 }
             self.id = (downPitchMora << 1) | startBit
@@ -112,12 +112,12 @@ struct JapaneseAccentState: Equatable, Sendable {
 
     @inline(__always)
     func isNull() -> Bool {
-        id == Self.nullId
+        id == Self.nullID
     }
 
     @inline(__always)
     func isAfterDownPitch() -> Bool {
-        id == Self.afterDownPitchId
+        id == Self.afterDownPitchID
     }
 
     @inline(__always)
@@ -466,27 +466,27 @@ struct AccentScorer: Sendable {
 
     func predictAccents(
         in lattice: Lattice,
-        bestNodeIds: [Int],
+        bestNodeIDs: [Int],
         suffixWords: SuffixWordVerbalizer?
     ) -> [[MecariPitchAccent?]] {
-        var results: [[MecariPitchAccent?]] = bestNodeIds.map { id in
+        var results: [[MecariPitchAccent?]] = bestNodeIDs.map { id in
             [MecariPitchAccent?](repeating: nil, count: lattice.nodes[id].parts.count)
         }
-        if bestNodeIds.isEmpty {
+        if bestNodeIDs.isEmpty {
             return results
         }
 
-        let surfaces = bestNodeIds.map { lattice.surface(of: $0) }
+        let surfaces = bestNodeIDs.map { lattice.surface(of: $0) }
         let questionIndex = Self.findQuestionNodeIndex(
             in: lattice,
-            bestNodeIds: bestNodeIds,
+            bestNodeIDs: bestNodeIDs,
             surfaces: surfaces
         )
 
         var flatSubnodes: [FlatSubnode] = []
         var flatIndexByNodePart: [[Int]] = []
-        for (nodeIdx, nodeId) in bestNodeIds.enumerated() {
-            let parts = lattice.nodes[nodeId].parts
+        for (nodeIdx, nodeID) in bestNodeIDs.enumerated() {
+            let parts = lattice.nodes[nodeID].parts
             var indicesForNode: [Int] = []
             for (partIdx, part) in parts.enumerated() {
                 indicesForNode.append(flatSubnodes.count)
@@ -547,7 +547,7 @@ struct AccentScorer: Sendable {
 
             let baseFeatures = extractBaseFeatures(
                 in: lattice,
-                bestNodeIds: bestNodeIds,
+                bestNodeIDs: bestNodeIDs,
                 surfaces: surfaces,
                 flatSubnodes: flatSubnodes,
                 flatIndex: flatIdx,
@@ -825,13 +825,13 @@ struct AccentScorer: Sendable {
 
     private static func findQuestionNodeIndex(
         in lattice: Lattice,
-        bestNodeIds: [Int],
+        bestNodeIDs: [Int],
         surfaces: [String]
     ) -> Int {
-        var index = bestNodeIds.count - 1
+        var index = bestNodeIDs.count - 1
         var questionIndex = 0
         while 0 <= index {
-            let node = lattice.nodes[bestNodeIds[index]]
+            let node = lattice.nodes[bestNodeIDs[index]]
             let isSinglePunct = (node.end - node.surfaceBegin) == 1
                 && lattice.text.properties[node.surfaceBegin].generalCategory().isPunctuation()
             if isSinglePunct != true {
@@ -859,14 +859,14 @@ struct AccentScorer: Sendable {
 
     private static func subnodeSpellingOrPron(
         in lattice: Lattice,
-        surfaceNodeId: Int,
+        surfaceNodeID: Int,
         part: PronPart
     ) -> String {
         if part.spelling.isEmpty != true {
             return part.spelling
         }
-        if lattice.nodes[surfaceNodeId].parts.count == 1 {
-            return lattice.surface(of: surfaceNodeId)
+        if lattice.nodes[surfaceNodeID].parts.count == 1 {
+            return lattice.surface(of: surfaceNodeID)
         }
         if SpecialPron.isSpecial(part.pron) != true {
             return part.pron
@@ -883,7 +883,7 @@ struct AccentScorer: Sendable {
 
     private func extractBaseFeatures(
         in lattice: Lattice,
-        bestNodeIds: [Int],
+        bestNodeIDs: [Int],
         surfaces: [String],
         flatSubnodes: [FlatSubnode],
         flatIndex: Int,
@@ -894,8 +894,8 @@ struct AccentScorer: Sendable {
         let currentFlat = flatSubnodes[flatIndex]
         let nodeIndex = currentFlat.nodeIndex
         let partIndex = currentFlat.partIndex
-        let nodeId = bestNodeIds[nodeIndex]
-        let node = lattice.nodes[nodeId]
+        let nodeID = bestNodeIDs[nodeIndex]
+        let node = lattice.nodes[nodeID]
         let subnode = node.parts[partIndex]
         let surface = surfaces[nodeIndex]
         let numMoras = moras.count
@@ -914,7 +914,7 @@ struct AccentScorer: Sendable {
             let qSurface = surfaces[questionNodeIndex]
             if qSurface == "?" || qSurface == "？" {
                 addQuestionFeature(tag: "Q", qIndex: questionNodeIndex)
-                if 1 <= questionNodeIndex && (questionNodeIndex - 1) < bestNodeIds.count {
+                if 1 <= questionNodeIndex && (questionNodeIndex - 1) < bestNodeIDs.count {
                     addQuestionFeature(
                         tag: "Q(\(surfaces[questionNodeIndex - 1]))",
                         qIndex: questionNodeIndex
@@ -991,7 +991,7 @@ struct AccentScorer: Sendable {
         features.append(wr1Feature)
 
         let subnodePronFeature = "P:\(subnode.pron)"
-        let subnodeSpellingFeature = "S:\(Self.subnodeSpellingOrPron(in: lattice, surfaceNodeId: nodeId, part: subnode))"
+        let subnodeSpellingFeature = "S:\(Self.subnodeSpellingOrPron(in: lattice, surfaceNodeID: nodeID, part: subnode))"
 
         // Reverse subnode iteration evaluates the parent node at the underlying forward iterator position (`targetFlat + 1` for `0 < offset`),
         // which trained pitch-accent weights rely on when resolving single-subnode surface spellings for `SL2`.
@@ -1001,7 +1001,7 @@ struct AccentScorer: Sendable {
             let targetFlat = flatIndex - 1 - offset
             if 0 <= targetFlat {
                 let target = flatSubnodes[targetFlat]
-                let targetPart = lattice.nodes[bestNodeIds[target.nodeIndex]].parts[target.partIndex]
+                let targetPart = lattice.nodes[bestNodeIDs[target.nodeIndex]].parts[target.partIndex]
                 let surfaceNodeIndex: Int = if offset == 0 {
                     target.nodeIndex
                 } else {
@@ -1010,7 +1010,7 @@ struct AccentScorer: Sendable {
                 leftProns[offset] = Self.normalizedContextPron(target.pron)
                 leftSpellings[offset] = Self.subnodeSpellingOrPron(
                     in: lattice,
-                    surfaceNodeId: bestNodeIds[surfaceNodeIndex],
+                    surfaceNodeID: bestNodeIDs[surfaceNodeIndex],
                     part: targetPart
                 )
             }
@@ -1022,12 +1022,12 @@ struct AccentScorer: Sendable {
             let targetFlat = flatIndex + 1 + offset
             if targetFlat < flatSubnodes.count {
                 let target = flatSubnodes[targetFlat]
-                let targetNodeId = bestNodeIds[target.nodeIndex]
-                let targetPart = lattice.nodes[targetNodeId].parts[target.partIndex]
+                let targetNodeID = bestNodeIDs[target.nodeIndex]
+                let targetPart = lattice.nodes[targetNodeID].parts[target.partIndex]
                 rightProns[offset] = Self.normalizedContextPron(target.pron)
                 rightSpellings[offset] = Self.subnodeSpellingOrPron(
                     in: lattice,
-                    surfaceNodeId: targetNodeId,
+                    surfaceNodeID: targetNodeID,
                     part: targetPart
                 )
             }
@@ -1103,7 +1103,7 @@ struct AccentScorer: Sendable {
         var l1Cm1: String? = nil
         var l1Chm1: String? = nil
         if 0 < nodeIndex {
-            let prevNode = lattice.nodes[bestNodeIds[nodeIndex - 1]]
+            let prevNode = lattice.nodes[bestNodeIDs[nodeIndex - 1]]
             let prevSurfBegin = text.skipWhitespaces(from: prevNode.begin)
             if prevSurfBegin < prevNode.end {
                 l1Cm1 = "L1C-1:\(catString(prevNode.end - 1, prevNode.end))"
@@ -1123,8 +1123,8 @@ struct AccentScorer: Sendable {
 
         var r1C0: String? = nil
         var r1Ch0: String? = nil
-        if (nodeIndex + 1) < bestNodeIds.count {
-            let nextNode = lattice.nodes[bestNodeIds[nodeIndex + 1]]
+        if (nodeIndex + 1) < bestNodeIDs.count {
+            let nextNode = lattice.nodes[bestNodeIDs[nodeIndex + 1]]
             let nextSurfBegin = text.skipWhitespaces(from: nextNode.begin)
             if nextSurfBegin < nextNode.end {
                 r1C0 = "R1C0:\(catString(nextSurfBegin, nextSurfBegin + 1))"
@@ -1143,8 +1143,8 @@ struct AccentScorer: Sendable {
         }
 
         var r2C0: String? = nil
-        if (nodeIndex + 2) < bestNodeIds.count {
-            let next2Node = lattice.nodes[bestNodeIds[nodeIndex + 2]]
+        if (nodeIndex + 2) < bestNodeIDs.count {
+            let next2Node = lattice.nodes[bestNodeIDs[nodeIndex + 2]]
             let next2SurfBegin = text.skipWhitespaces(from: next2Node.begin)
             if next2SurfBegin < next2Node.end {
                 r2C0 = "R2C0:\(catString(next2SurfBegin, next2SurfBegin + 1))"

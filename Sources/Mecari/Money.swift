@@ -44,8 +44,8 @@ struct MonetaryData: Sendable {
             )
         }
 
-        func readSymbolStructs(fieldId: Int) -> [(Int, CountryType)] {
-            guard let vec = table.vector(fieldId) else {
+        func readSymbolStructs(fieldID: Int) -> [(Int, CountryType)] {
+            guard let vec = table.vector(fieldID) else {
                 return []
             }
             return (0..<vec.count).map { index in
@@ -57,8 +57,8 @@ struct MonetaryData: Sendable {
             }
         }
 
-        self.symbols = readSymbolStructs(fieldId: 1)
-        self.reverseSymbols = readSymbolStructs(fieldId: 3)
+        self.symbols = readSymbolStructs(fieldID: 1)
+        self.reverseSymbols = readSymbolStructs(fieldID: 3)
         guard let trieBytes = table.bytes(2),
               let reverseTrieBytes = table.bytes(4) else {
             throw MecariError.invalidModelFormat("monetary data tries missing")
@@ -152,7 +152,7 @@ enum MonetaryVerbalization {
             }
             return parts
         }
-        if currency.iso.isEmpty != true && currency.iso.utf8.allSatisfy({ Populator.isAsciiAlpha($0) }) {
+        if currency.iso.isEmpty != true && currency.iso.utf8.allSatisfy({ Populator.isASCIIAlpha($0) }) {
             return currency.iso.utf8.map { byte in
                 let upper = byte & 0xDF
                 let pron = Populator.asciiLetters[Int(upper - UInt8(ascii: "A"))]
@@ -432,7 +432,7 @@ extension Populator {
             }
             return MoneyAmount(
                 span: Span(
-                    beginWs: intSpan.span.beginWs,
+                    beginWS: intSpan.span.beginWS,
                     begin: intSpan.span.begin,
                     end: endPos
                 ),
@@ -452,11 +452,11 @@ extension Populator {
     }
 
     private func findSymbolBefore(money: MonetaryData, span: Span) -> SymbolMatch? {
-        if span.beginWs == 0 {
+        if span.beginWS == 0 {
             return nil
         }
         let text = lattice.text
-        let beforeUTF8 = text.utf8[0..<text.offsets[span.beginWs]]
+        let beforeUTF8 = text.utf8[0..<text.offsets[span.beginWS]]
         guard let symbol = money.longestSuffix(beforeUTF8) else {
             return nil
         }
@@ -465,9 +465,9 @@ extension Populator {
             return nil
         }
         let symbolSpan = Span(
-            beginWs: text.findLastPrecedingSpace(before: symbolBegin),
+            beginWS: text.findLastPrecedingSpace(before: symbolBegin),
             begin: symbolBegin,
-            end: span.beginWs
+            end: span.beginWS
         )
         return SymbolMatch(symbol: symbol, span: symbolSpan)
     }
@@ -491,7 +491,7 @@ extension Populator {
             return nil
         }
         let symbolSpan = Span(
-            beginWs: span.end,
+            beginWS: span.end,
             begin: symbolBegin,
             end: symbolEnd
         )
@@ -642,7 +642,7 @@ extension Populator {
 
         let endAmount = matchMoneyAmount(in: spans, at: nextIndex)
         let fullSpan = Span(
-            beginWs: symbolMatch.span.beginWs,
+            beginWS: symbolMatch.span.beginWS,
             begin: symbolMatch.span.begin,
             end: endAmount.span.end
         )
@@ -677,7 +677,7 @@ extension Populator {
             let amount = matchMoneyAmount(in: spans, at: index)
             if let afterMatch = findSymbolAfter(money: money, span: amount.span) {
                 let fullSpan = Span(
-                    beginWs: amount.span.beginWs,
+                    beginWS: amount.span.beginWS,
                     begin: amount.span.begin,
                     end: afterMatch.span.end
                 )
@@ -690,7 +690,7 @@ extension Populator {
             if let beforeMatch = findSymbolBefore(money: money, span: amount.span),
                beforeMatch.symbol.currency.eurozoneLegacy != true {
                 let fullSpan = Span(
-                    beginWs: beforeMatch.span.beginWs,
+                    beginWS: beforeMatch.span.beginWS,
                     begin: beforeMatch.span.begin,
                     end: amount.span.end
                 )

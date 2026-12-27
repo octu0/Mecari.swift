@@ -6,12 +6,12 @@ struct MoneyTests {
     private static func buildMonetaryDataBytes() throws -> [UInt8] {
         var builder = TestFlatBufferBuilder()
 
-        let usdIso = builder.writeString("USD")
+        let usdISO = builder.writeString("USD")
         let usdCountry = builder.writeString("べー_1 どる_1")
         let usdPlain = builder.writeString("どる_1")
         let usdSub = builder.writeString("せんと_1")
         let usdTable = builder.writeTable([
-            .offset(usdIso),
+            .offset(usdISO),
             .uint8(0),
             .offset(usdCountry),
             .offset(usdPlain),
@@ -20,11 +20,11 @@ struct MoneyTests {
             .uint8(0)
         ])
 
-        let gbpIso = builder.writeString("GBP")
+        let gbpISO = builder.writeString("GBP")
         let gbpPlain = builder.writeString("ぽんど_1")
         let gbpSub = builder.writeString("ぺんす_1")
         let gbpTable = builder.writeTable([
-            .offset(gbpIso),
+            .offset(gbpISO),
             .uint8(0),
             .none,
             .offset(gbpPlain),
@@ -33,10 +33,10 @@ struct MoneyTests {
             .uint8(0)
         ])
 
-        let jpyIso = builder.writeString("JPY")
+        let jpyISO = builder.writeString("JPY")
         let jpyPlain = builder.writeString("えん_1")
         let jpyTable = builder.writeTable([
-            .offset(jpyIso),
+            .offset(jpyISO),
             .uint8(0),
             .none,
             .offset(jpyPlain),
@@ -63,10 +63,10 @@ struct MoneyTests {
                 let fTrie = try MarisaTrie(bytes: fRaw)
                 let rTrie = try MarisaTrie(bytes: rRaw)
                 for (sym, currIdx, cType) in meta {
-                    let fId = try #require(fTrie.lookup(sym))
-                    let rId = try #require(rTrie.lookupBytes(Array(sym.utf8).reversed()))
-                    forwardSymbols[fId] = (currIdx, cType)
-                    reverseSymbols[rId] = (currIdx, cType)
+                    let fID = try #require(fTrie.lookup(sym))
+                    let rID = try #require(rTrie.lookupBytes(Array(sym.utf8).reversed()))
+                    forwardSymbols[fID] = (currIdx, cType)
+                    reverseSymbols[rID] = (currIdx, cType)
                 }
             }
         }

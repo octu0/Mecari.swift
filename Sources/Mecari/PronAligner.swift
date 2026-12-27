@@ -63,7 +63,7 @@ public struct PronAlignerModel: @unchecked Sendable {
     private static let maxPronWindowMoras = 8
     private static let robustCostWeights: [UInt32] = [10, 5, 20, 30, 50, 80, 120, 170]
 
-    private struct DpToken {
+    private struct DPToken {
         var pronBeginMora: Int
         var pronEndMora: Int
         var pronText: String
@@ -160,9 +160,9 @@ public struct PronAlignerModel: @unchecked Sendable {
             return Self.makeUnaligned(surface: surface, pronunciation: pronunciation)
         }
 
-        var columns: [[DpToken]] = Array(repeating: [], count: surfaces.count + 2)
+        var columns: [[DPToken]] = Array(repeating: [], count: surfaces.count + 2)
         columns[0].append(
-            DpToken(
+            DPToken(
                 pronBeginMora: 0,
                 pronEndMora: 0,
                 pronText: "",
@@ -172,7 +172,7 @@ public struct PronAlignerModel: @unchecked Sendable {
             )
         )
         columns[surfaces.count + 1].append(
-            DpToken(
+            DPToken(
                 pronBeginMora: prons.count,
                 pronEndMora: prons.count,
                 pronText: "",
@@ -209,7 +209,7 @@ public struct PronAlignerModel: @unchecked Sendable {
                         }
                     }
                     columns[i + 1].append(
-                        DpToken(
+                        DPToken(
                             pronBeginMora: j,
                             pronEndMora: endMora,
                             pronText: subPron,

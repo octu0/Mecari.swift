@@ -100,7 +100,7 @@ struct Populator {
 
     @inline(__always)
     func isValidNode(_ span: Span) -> Bool {
-        validBoundaries[span.beginWs] && validBoundaries[span.end]
+        validBoundaries[span.beginWS] && validBoundaries[span.end]
     }
 
     // MARK: Boundaries
@@ -196,7 +196,7 @@ struct Populator {
         let total = text.count()
         var span = Span.notFound()
         while span.begin < total {
-            span.beginWs = span.begin
+            span.beginWS = span.begin
             span.begin = text.skipWhitespaces(from: span.begin)
             if span.begin == total {
                 break
@@ -205,8 +205,8 @@ struct Populator {
             let matches = text.utf8.withUnsafeBytes { rawBuffer in
                 lexicon.prefixSearch(UnsafeRawBufferPointer(rebasing: rawBuffer[startByte...]))
             }
-            for (byteLength, spellingId) in matches {
-                for entry in lexicon.entries(for: spellingId) {
+            for (byteLength, spellingID) in matches {
+                for entry in lexicon.entries(for: spellingID) {
                     var endPos = span.begin + 1
                     while text.offsets[endPos] < (startByte + byteLength) {
                         endPos += 1
@@ -223,11 +223,11 @@ struct Populator {
     }
 
     private mutating func populateDictionaryExactMatches(key: String, span: Span) -> Bool {
-        guard let spellingId = lexicon.lookup(key) else {
+        guard let spellingID = lexicon.lookup(key) else {
             return false
         }
         var inserted = false
-        for entry in lexicon.entries(for: spellingId) {
+        for entry in lexicon.entries(for: spellingID) {
             insertDictionaryEntry(entry, span: span)
             inserted = true
         }
@@ -243,26 +243,26 @@ struct Populator {
             return
         }
         for index in 1..<total where text.scalars[index] == 0x3005 {
-            for prevId in lattice.endNodes[index] {
-                let prevNode = lattice.nodes[prevId]
+            for prevID in lattice.endNodes[index] {
+                let prevNode = lattice.nodes[prevID]
                 if prevNode.begin != (index - 1)
                     || prevNode.parts.count != 1
                     || SpecialPron.isSpecial(prevNode.parts[0].pron) {
                     continue
                 }
-                let insertedId = lattice.insert(
+                let insertedID = lattice.insert(
                     begin: index,
                     surfaceBegin: index,
                     end: index + 1
                 )
-                lattice.nodes[insertedId].parts = [
+                lattice.nodes[insertedID].parts = [
                     PronPart(
                         pron: prevNode.parts[0].pron,
                         accents: prevNode.parts[0].accents,
                         spelling: "々"
                     )
                 ]
-                lattice.addConstraint(from: prevId, to: insertedId)
+                lattice.addConstraint(from: prevID, to: insertedID)
             }
         }
     }
@@ -276,7 +276,7 @@ struct Populator {
         while cursor < text.count() {
             if let endPos = matcher.match(from: cursor) {
                 return Span(
-                    beginWs: text.findLastPrecedingSpace(before: cursor),
+                    beginWS: text.findLastPrecedingSpace(before: cursor),
                     begin: cursor,
                     end: endPos
                 )
@@ -287,17 +287,17 @@ struct Populator {
     }
 
     private func longestSemioticNode(beginningAt begin: Int) -> Int? {
-        var bestId: Int? = nil
+        var bestID: Int? = nil
         for id in lattice.beginNodes[begin] where lattice.nodes[id].hasSemioticType() {
-            if let existingId = bestId {
-                if lattice.nodes[existingId].end < lattice.nodes[id].end {
-                    bestId = id
+            if let existingID = bestID {
+                if lattice.nodes[existingID].end < lattice.nodes[id].end {
+                    bestID = id
                 }
             } else {
-                bestId = id
+                bestID = id
             }
         }
-        return bestId
+        return bestID
     }
 
     mutating func populateUnknownNodes() {
@@ -309,25 +309,25 @@ struct Populator {
                 break
             }
 
-            let longestId = lattice.longestBegin[current.beginWs]
-            if 0 <= longestId {
-                let longestEnd = lattice.nodes[longestId].end
+            let longestID = lattice.longestBegin[current.beginWS]
+            if 0 <= longestID {
+                let longestEnd = lattice.nodes[longestID].end
                 if current.end <= longestEnd {
                     current.end = longestEnd
                     continue
                 }
                 if (longestEnd + 2) == current.end {
-                    let nextId = lattice.longestBegin[longestEnd]
-                    if 0 <= nextId && lattice.surface(of: nextId) == "'s" {
-                        current.end = lattice.nodes[nextId].end
+                    let nextID = lattice.longestBegin[longestEnd]
+                    if 0 <= nextID && lattice.surface(of: nextID) == "'s" {
+                        current.end = lattice.nodes[nextID].end
                         continue
                     }
                 }
             }
 
-            if let semioticId = longestSemioticNode(beginningAt: current.beginWs) {
-                if current.end < lattice.nodes[semioticId].end {
-                    current.end = lattice.nodes[semioticId].end
+            if let semioticID = longestSemioticNode(beginningAt: current.beginWS) {
+                if current.end < lattice.nodes[semioticID].end {
+                    current.end = lattice.nodes[semioticID].end
                 }
                 continue
             }
@@ -335,7 +335,7 @@ struct Populator {
                 continue
             }
 
-            var allowOOV = lattice.beginNodes[current.beginWs].isEmpty
+            var allowOOV = lattice.beginNodes[current.beginWS].isEmpty
             if allowOOV != true && text.properties[current.begin].isCaseSensitive() {
                 let surfaceBytes = Array(text.bytes(from: current.begin, to: current.end))
                 if let quotePos = surfaceBytes.firstIndex(of: UInt8(ascii: "'")) {
@@ -434,20 +434,20 @@ struct Populator {
             lattice.nodes[id].attributes.insert(.aswd)
             transliterated = true
         }
-        let lseqPopulated = populateLseq(id)
+        let lseqPopulated = populateLSEQ(id)
         if lseqPopulated != true && transliterated != true {
             lattice.nodes[id].parts = [PronPart.plain(SpecialPron.unknown)]
         }
     }
 
     @inline(__always)
-    static func isAsciiAlpha(_ byte: UInt8) -> Bool {
+    static func isASCIIAlpha(_ byte: UInt8) -> Bool {
         (UInt8(ascii: "A") <= byte && byte <= UInt8(ascii: "Z"))
             || (UInt8(ascii: "a") <= byte && byte <= UInt8(ascii: "z"))
     }
 
     @inline(__always)
-    static func isAsciiVowel(_ byte: UInt8) -> Bool {
+    static func isASCIIVowel(_ byte: UInt8) -> Bool {
         let upper = byte & 0xDF
         return upper == UInt8(ascii: "A")
             || upper == UInt8(ascii: "E")
@@ -457,14 +457,14 @@ struct Populator {
             || upper == UInt8(ascii: "Y")
     }
 
-    static func isLseqCandidate(_ surface: [UInt8]) -> Bool {
-        if surface.allSatisfy(isAsciiAlpha) != true {
+    static func isLSEQCandidate(_ surface: [UInt8]) -> Bool {
+        if surface.allSatisfy(isASCIIAlpha) != true {
             return false
         }
         if surface.count <= 4 {
             return true
         }
-        let vowelCount = surface.filter(isAsciiVowel).count
+        let vowelCount = surface.filter(isASCIIVowel).count
         if vowelCount == 0 || vowelCount == surface.count {
             return true
         }
@@ -472,12 +472,12 @@ struct Populator {
         return (surface.count - upperCount) <= 1
     }
 
-    mutating func populateLseq(_ id: Int) -> Bool {
+    mutating func populateLSEQ(_ id: Int) -> Bool {
         let surfaceBytes = Array(lattice.surfaceBytes(of: id))
-        if surfaceBytes.allSatisfy(Self.isAsciiAlpha) != true {
+        if surfaceBytes.allSatisfy(Self.isASCIIAlpha) != true {
             return false
         }
-        if Self.isLseqCandidate(surfaceBytes) != true {
+        if Self.isLSEQCandidate(surfaceBytes) != true {
             let urlTypes = lattice.text.urlTypes
             let surfaceBegin = lattice.nodes[id].surfaceBegin
             if urlTypes.isEmpty || urlTypes[surfaceBegin] == .none {
@@ -485,7 +485,7 @@ struct Populator {
             }
         }
         let existingParts = lattice.nodes[id].parts
-        let targetId: Int
+        let targetID: Int
         if existingParts.isEmpty != true && (existingParts.count != 1 || existingParts[0].pron != SpecialPron.unknown) {
             let node = lattice.nodes[id]
             let cloned = lattice.insert(
@@ -494,11 +494,11 @@ struct Populator {
                 end: node.end
             )
             lattice.nodes[cloned].attributes.insert(.unknown)
-            targetId = cloned
+            targetID = cloned
         } else {
-            targetId = id
+            targetID = id
         }
-        lattice.nodes[targetId].parts = surfaceBytes.map { byte in
+        lattice.nodes[targetID].parts = surfaceBytes.map { byte in
             let letterPron = Self.asciiLetters[Int((byte & 0xDF) - UInt8(ascii: "A"))]
             return PronPart(
                 pron: letterPron,
@@ -506,7 +506,7 @@ struct Populator {
                 spelling: String(UnicodeScalar(byte))
             )
         }
-        lattice.nodes[targetId].attributes.insert(.lseq)
+        lattice.nodes[targetID].attributes.insert(.lseq)
         return true
     }
 
@@ -523,22 +523,22 @@ struct Populator {
                 let hasLeft = lattice.endNodes[pos].isEmpty != true
                 let begin = text.skipWhitespaces(from: pos)
                 if hasLeft != true && hasRight {
-                    var span = Span(beginWs: pos, begin: pos, end: pos)
-                    while 0 < span.beginWs {
-                        span.beginWs = text.findLastPrecedingSpace(before: span.beginWs - 1)
-                        span.begin = text.skipWhitespaces(from: span.beginWs)
+                    var span = Span(beginWS: pos, begin: pos, end: pos)
+                    while 0 < span.beginWS {
+                        span.beginWS = text.findLastPrecedingSpace(before: span.beginWS - 1)
+                        span.begin = text.skipWhitespaces(from: span.beginWS)
                         if 0 < span.size() && isValidNode(span) {
                             populateUnknownAllowingOOV(span)
                             inserted = true
                             break
                         }
-                        if span.beginWs == pos {
+                        if span.beginWS == pos {
                             break
                         }
                     }
                 }
                 if hasLeft && hasRight != true {
-                    var span = Span(beginWs: pos, begin: begin, end: begin + 1)
+                    var span = Span(beginWS: pos, begin: begin, end: begin + 1)
                     while span.end <= latticeSize {
                         if 0 < span.size() && isValidNode(span) {
                             populateUnknownAllowingOOV(span)
@@ -618,7 +618,7 @@ struct Populator {
 
     private mutating func removeInvalidGeminateEdges(at boundary: Int) {
         let leftNodes = lattice.endNodes[boundary]
-        var geminateLeftIds = Set<Int>()
+        var geminateLeftIDs = Set<Int>()
         var validLeftCount = 0
         var validGeminateLeftCount = 0
         for id in leftNodes {
@@ -628,30 +628,30 @@ struct Populator {
                 validLeftCount += 1
             }
             if Self.isRemovableGeminateNode(node) {
-                geminateLeftIds.insert(id)
+                geminateLeftIDs.insert(id)
                 if isValid {
                     validGeminateLeftCount += 1
                 }
             }
         }
-        if geminateLeftIds.isEmpty || geminateLeftIds.count == leftNodes.count {
+        if geminateLeftIDs.isEmpty || geminateLeftIDs.count == leftNodes.count {
             return
         }
         if 0 < validLeftCount && validGeminateLeftCount == validLeftCount {
             return
         }
 
-        var invalidRightIds: [Int] = []
-        for rightId in lattice.beginNodes[boundary] {
-            let firstPron = lattice.nodes[rightId].parts.first?.pron ?? ""
+        var invalidRightIDs: [Int] = []
+        for rightID in lattice.beginNodes[boundary] {
+            let firstPron = lattice.nodes[rightID].parts.first?.pron ?? ""
             if firstPron != SpecialPron.empty && JapaneseUtil.startsWithGeminatableHiragana(firstPron) != true {
-                invalidRightIds.append(rightId)
+                invalidRightIDs.append(rightID)
             }
         }
-        if invalidRightIds.isEmpty {
+        if invalidRightIDs.isEmpty {
             return
         }
-        lattice.removeEdges(from: geminateLeftIds, to: invalidRightIds)
+        lattice.removeEdges(from: geminateLeftIDs, to: invalidRightIDs)
     }
 
     /// Ensures at least one valid BOS-to-EOS path exists by bridging unreachable gaps with valid-boundary OOV spans (`MakeTraversable`).
@@ -670,8 +670,8 @@ struct Populator {
             var pos = maxReachableEnd
             while pos < length && pos <= maxReachableEnd {
                 if reachableEnd[pos] {
-                    for nodeId in lattice.beginNodes[pos] {
-                        let nodeEnd = lattice.nodes[nodeId].end
+                    for nodeID in lattice.beginNodes[pos] {
+                        let nodeEnd = lattice.nodes[nodeID].end
                         reachableEnd[nodeEnd] = true
                         if maxReachableEnd < nodeEnd {
                             maxReachableEnd = nodeEnd
@@ -685,19 +685,19 @@ struct Populator {
             }
 
             var span = Span(
-                beginWs: maxReachableEnd,
+                beginWS: maxReachableEnd,
                 begin: maxReachableEnd,
                 end: maxReachableEnd + 1
             )
-            span.begin = text.skipWhitespaces(from: span.beginWs)
+            span.begin = text.skipWhitespaces(from: span.beginWS)
             span.end = max(span.end, span.begin + 1)
 
-            while (validBoundaries[span.beginWs] && reachableEnd[span.beginWs]) != true && 0 < span.beginWs {
-                span.beginWs -= 1
+            while (validBoundaries[span.beginWS] && reachableEnd[span.beginWS]) != true && 0 < span.beginWS {
+                span.beginWS -= 1
             }
-            span.begin = text.skipWhitespaces(from: span.beginWs)
-            if span.beginWs != 0 {
-                span.beginWs = text.findLastPrecedingSpace(before: span.beginWs)
+            span.begin = text.skipWhitespaces(from: span.beginWS)
+            if span.beginWS != 0 {
+                span.beginWS = text.findLastPrecedingSpace(before: span.beginWS)
             }
             span.end = max(span.end, span.begin + 1)
 
@@ -711,9 +711,9 @@ struct Populator {
                 break
             }
 
-            let insertedId = lattice.insertSpan(span)
-            populateOOVPron(insertedId)
-            lattice.nodes[insertedId].attributes.insert(.unknown)
+            let insertedID = lattice.insertSpan(span)
+            populateOOVPron(insertedID)
+            lattice.nodes[insertedID].attributes.insert(.unknown)
             maxReachableEnd = span.end
             reachableEnd[maxReachableEnd] = true
             if maxReachableEnd == length || prevMaxReachableEnd == maxReachableEnd {

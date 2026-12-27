@@ -72,7 +72,7 @@ struct PitchAccentTests {
             let path = [tokyo, comma, iku, qmark]
             let predicted = scorer.predictAccents(
                 in: lattice,
-                bestNodeIds: path,
+                bestNodeIDs: path,
                 suffixWords: nil
             )
 
@@ -105,7 +105,7 @@ struct PitchAccentTests {
 
             let predicted = scorer.predictAccents(
                 in: lattice,
-                bestNodeIds: [iki, masu, ka],
+                bestNodeIDs: [iki, masu, ka],
                 suffixWords: nil
             )
             #expect(predicted[2][0] == MecariPitchAccent(phraseStart: true, downPitchMora: 1))

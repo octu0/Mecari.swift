@@ -29,14 +29,14 @@ struct LexiconTests {
         let fb = try TestBinaryBuilders.encodeLexiconFlatBuffer(words)
         try fb.withUnsafeBytes { raw in
             let lexicon = try Lexicon(table: FlatTable.root(of: raw))
-            let tokyoId = try #require(lexicon.lookup("東京"))
-            #expect(lexicon.entries(for: tokyoId) == [tokyoEntry])
+            let tokyoID = try #require(lexicon.lookup("東京"))
+            #expect(lexicon.entries(for: tokyoID) == [tokyoEntry])
 
-            let haId = try #require(lexicon.lookup("は"))
-            #expect(lexicon.entries(for: haId) == haEntries)
+            let haID = try #require(lexicon.lookup("は"))
+            #expect(lexicon.entries(for: haID) == haEntries)
 
-            let commaId = try #require(lexicon.lookup("、"))
-            #expect(lexicon.entries(for: commaId) == commaEntries)
+            let commaID = try #require(lexicon.lookup("、"))
+            #expect(lexicon.entries(for: commaID) == commaEntries)
 
             let query = Array("東京都庁".utf8)
             let matches = query.withUnsafeBytes { lexicon.prefixSearch($0) }

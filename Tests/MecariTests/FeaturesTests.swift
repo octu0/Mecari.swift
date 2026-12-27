@@ -59,16 +59,16 @@ struct FeaturesTests {
             let extractor = try FeatureExtractor(table: FlatTable.root(of: raw))
 
             var tokyoLattice = Lattice(MecariText("東京"))
-            let tokyoId = tokyoLattice.insert(begin: 0, surfaceBegin: 0, end: 2)
-            tokyoLattice.nodes[tokyoId].parts = [PronPart.plain("とうきょう")]
+            let tokyoID = tokyoLattice.insert(begin: 0, surfaceBegin: 0, end: 2)
+            tokyoLattice.nodes[tokyoID].parts = [PronPart.plain("とうきょう")]
             extractor.scoreAll(&tokyoLattice)
-            #expect(tokyoLattice.nodes[tokyoId].score == 3.75)
+            #expect(tokyoLattice.nodes[tokyoID].score == 3.75)
 
             let global = extractor.analyzeGlobal(tokyoLattice)
             var collector = FeatureDebugCollector(indexer: extractor.indexer)
             extractor.populateFeatures(
                 in: tokyoLattice,
-                nodeId: tokyoId,
+                nodeID: tokyoID,
                 global: global,
                 into: &collector
             )
@@ -77,23 +77,23 @@ struct FeaturesTests {
             #expect(collector.matchedKeys.contains("WR:東京/とうきょう\t1.0"))
 
             var digitLattice = Lattice(MecariText("電話5"))
-            let telId = digitLattice.insert(begin: 0, surfaceBegin: 0, end: 2)
-            digitLattice.nodes[telId].parts = [PronPart.plain("でんわ")]
-            let fiveId = digitLattice.insert(begin: 2, surfaceBegin: 2, end: 3)
-            digitLattice.nodes[fiveId].parts = [PronPart.plain("ご")]
-            digitLattice.nodes[fiveId].semioticType = SemioticType.integer.rawValue
+            let telID = digitLattice.insert(begin: 0, surfaceBegin: 0, end: 2)
+            digitLattice.nodes[telID].parts = [PronPart.plain("でんわ")]
+            let fiveID = digitLattice.insert(begin: 2, surfaceBegin: 2, end: 3)
+            digitLattice.nodes[fiveID].parts = [PronPart.plain("ご")]
+            digitLattice.nodes[fiveID].semioticType = SemioticType.integer.rawValue
 
-            #expect(extractor.semioticTypeString(digitLattice, nodeId: fiveId) == "INTEGER_OR_DIGIT")
+            #expect(extractor.semioticTypeString(digitLattice, nodeID: fiveID) == "INTEGER_OR_DIGIT")
             extractor.scoreAll(&digitLattice)
-            #expect(digitLattice.nodes[fiveId].score == 7.0)
+            #expect(digitLattice.nodes[fiveID].score == 7.0)
 
             var urlLattice = Lattice(MecariText("google.com:443"))
-            let domainId = urlLattice.insert(begin: 0, surfaceBegin: 0, end: 10)
-            urlLattice.nodes[domainId].parts = [PronPart.plain("ぐーぐる"), PronPart.plain("どっと"), PronPart.plain("こむ")]
-            urlLattice.nodes[domainId].attributes.insert(.aswd)
-            let portId = urlLattice.insert(begin: 11, surfaceBegin: 11, end: 14)
-            urlLattice.nodes[portId].parts = [PronPart.plain("よんひゃく"), PronPart.plain("よんじゅう"), PronPart.plain("さん")]
-            urlLattice.nodes[portId].semioticType = SemioticType.integer.rawValue
+            let domainID = urlLattice.insert(begin: 0, surfaceBegin: 0, end: 10)
+            urlLattice.nodes[domainID].parts = [PronPart.plain("ぐーぐる"), PronPart.plain("どっと"), PronPart.plain("こむ")]
+            urlLattice.nodes[domainID].attributes.insert(.aswd)
+            let portID = urlLattice.insert(begin: 11, surfaceBegin: 11, end: 14)
+            urlLattice.nodes[portID].parts = [PronPart.plain("よんひゃく"), PronPart.plain("よんじゅう"), PronPart.plain("さん")]
+            urlLattice.nodes[portID].semioticType = SemioticType.integer.rawValue
 
             let urlGlobal = extractor.analyzeGlobal(urlLattice)
             var urlCollector = FeatureDebugCollector(
@@ -115,7 +115,7 @@ struct FeaturesTests {
             )
             extractor.populateFeatures(
                 in: urlLattice,
-                nodeId: domainId,
+                nodeID: domainID,
                 global: urlGlobal,
                 into: &urlCollector
             )
@@ -125,7 +125,7 @@ struct FeaturesTests {
             var portCollector = FeatureDebugCollector(indexer: urlCollector.indexer)
             extractor.populateFeatures(
                 in: urlLattice,
-                nodeId: portId,
+                nodeID: portID,
                 global: urlGlobal,
                 into: &portCollector
             )

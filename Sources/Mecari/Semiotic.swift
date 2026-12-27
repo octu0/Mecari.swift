@@ -101,7 +101,7 @@ extension Populator {
     mutating func addOrUpdateSemiotic(_ type: SemioticType, span: Span, parts: [VerbalPart]) {
         let joinedPron = parts.map(\.pron).joined()
         var matchedExisting = false
-        for id in lattice.beginNodes[span.beginWs] {
+        for id in lattice.beginNodes[span.beginWS] {
             let node = lattice.nodes[id]
             if node.end == span.end
                 && node.hasSemioticType() != true
@@ -117,7 +117,7 @@ extension Populator {
             lattice.nodes[id].parts = parts.map { $0.toPronPart() }
             lattice.nodes[id].semioticType = type.rawValue
             lattice.nodes[id].attributes.insert(.unknown)
-            semioticSpans.append((span.beginWs, span.end))
+            semioticSpans.append((span.beginWS, span.end))
         }
     }
 
@@ -330,7 +330,7 @@ extension Populator {
         }
 
         let mergedSpan = Span(
-            beginWs: intSpan.span.beginWs,
+            beginWS: intSpan.span.beginWS,
             begin: intSpan.span.begin,
             end: fracSpan.span.end
         )

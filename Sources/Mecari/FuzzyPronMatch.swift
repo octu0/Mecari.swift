@@ -3,7 +3,7 @@
 /// Phonological equivalence matcher across readings and pronunciations (`FuzzyPronMatch` / `FuzzyPronStartsWith`).
 public enum FuzzyPronMatch {
     private struct TrieNode: Sendable {
-        var ruleIds: [Int]
+        var ruleIDs: [Int]
         var children: [(UInt8, Int)]
     }
 
@@ -11,30 +11,30 @@ public enum FuzzyPronMatch {
         let nodes: [TrieNode]
 
         init(rules: [[String]]) {
-            var builtNodes: [TrieNode] = [TrieNode(ruleIds: [], children: [])]
-            for (ruleId, group) in rules.enumerated() {
+            var builtNodes: [TrieNode] = [TrieNode(ruleIDs: [], children: [])]
+            for (ruleID, group) in rules.enumerated() {
                 for pattern in group {
                     var current = 0
                     for byte in pattern.utf8 {
                         if let existing = builtNodes[current].children.first(where: { $0.0 == byte }) {
                             current = existing.1
                         } else {
-                            let nextId = builtNodes.count
-                            builtNodes.append(TrieNode(ruleIds: [], children: []))
-                            builtNodes[current].children.append((byte, nextId))
-                            current = nextId
+                            let nextID = builtNodes.count
+                            builtNodes.append(TrieNode(ruleIDs: [], children: []))
+                            builtNodes[current].children.append((byte, nextID))
+                            current = nextID
                         }
                     }
-                    if builtNodes[current].ruleIds.contains(ruleId) != true {
-                        builtNodes[current].ruleIds.append(ruleId)
+                    if builtNodes[current].ruleIDs.contains(ruleID) != true {
+                        builtNodes[current].ruleIDs.append(ruleID)
                     }
                 }
             }
             self.nodes = builtNodes
         }
 
-        func prefixMatches(in utf8: [UInt8], from start: Int) -> [(length: Int, ruleIds: [Int])] {
-            var results: [(length: Int, ruleIds: [Int])] = []
+        func prefixMatches(in utf8: [UInt8], from start: Int) -> [(length: Int, ruleIDs: [Int])] {
+            var results: [(length: Int, ruleIDs: [Int])] = []
             var current = 0
             var cursor = start
             while cursor < utf8.count {
@@ -44,8 +44,8 @@ public enum FuzzyPronMatch {
                 }
                 current = next.1
                 cursor += 1
-                if nodes[current].ruleIds.isEmpty != true {
-                    results.append((length: cursor - start, ruleIds: nodes[current].ruleIds))
+                if nodes[current].ruleIDs.isEmpty != true {
+                    results.append((length: cursor - start, ruleIDs: nodes[current].ruleIDs))
                 }
             }
             return results
@@ -285,7 +285,7 @@ public enum FuzzyPronMatch {
     ) -> Int {
         let prefixMatches = table.prefixMatches(in: prefixUTF8, from: prefixPos)
         let textMatches = if prefixMatches.isEmpty {
-            [(length: Int, ruleIds: [Int])]()
+            [(length: Int, ruleIDs: [Int])]()
         } else {
             table.prefixMatches(in: textUTF8, from: textPos)
         }
@@ -306,7 +306,7 @@ public enum FuzzyPronMatch {
                 if hadAmbiguity && totalLen <= maxMatchedLen {
                     continue
                 }
-                if sharesRule(pMatch.ruleIds, tMatch.ruleIds) != true {
+                if sharesRule(pMatch.ruleIDs, tMatch.ruleIDs) != true {
                     continue
                 }
                 fuzzyMatchCount += 1
@@ -372,7 +372,7 @@ public enum FuzzyPronMatch {
             return (totalScore, textPos)
         }
         if hadAmbiguity {
-            let dpOutcome = matchDpFullText(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
+            let dpOutcome = matchDPFullText(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
             if 0 < dpOutcome.score {
                 return dpOutcome
             }
@@ -408,7 +408,7 @@ public enum FuzzyPronMatch {
             return (totalScore, textPos)
         }
         if hadAmbiguity {
-            let dpOutcome = matchDpPrefixText(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
+            let dpOutcome = matchDPPrefixText(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
             if 0 < dpOutcome.score {
                 return dpOutcome
             }
@@ -416,7 +416,7 @@ public enum FuzzyPronMatch {
         return (0, textPos)
     }
 
-    private static func buildDpTable(
+    private static func buildDPTable(
         textUTF8: [UInt8],
         prefixUTF8: [UInt8]
     ) -> [[Int: Int]] {
@@ -455,7 +455,7 @@ public enum FuzzyPronMatch {
                             if prefixUTF8[pPos..<(pPos + pMatch.length)].elementsEqual(tSlice) {
                                 continue
                             }
-                            if sharesRule(pMatch.ruleIds, tMatch.ruleIds) != true {
+                            if sharesRule(pMatch.ruleIDs, tMatch.ruleIDs) != true {
                                 continue
                             }
                             relax(
@@ -471,22 +471,22 @@ public enum FuzzyPronMatch {
         return dp
     }
 
-    private static func matchDpFullText(
+    private static func matchDPFullText(
         textUTF8: [UInt8],
         prefixUTF8: [UInt8]
     ) -> (score: Int, consumed: Int) {
-        let dp = buildDpTable(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
+        let dp = buildDPTable(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
         if let fullScore = dp[prefixUTF8.count][textUTF8.count] {
             return (fullScore, textUTF8.count)
         }
         return (0, 0)
     }
 
-    private static func matchDpPrefixText(
+    private static func matchDPPrefixText(
         textUTF8: [UInt8],
         prefixUTF8: [UInt8]
     ) -> (score: Int, consumed: Int) {
-        let dp = buildDpTable(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
+        let dp = buildDPTable(textUTF8: textUTF8, prefixUTF8: prefixUTF8)
         let endStates = dp[prefixUTF8.count]
         var bestT = 0
         var bestScore = 0

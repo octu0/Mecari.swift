@@ -128,13 +128,13 @@ struct SuccinctTests {
         writeCacheSlot(bucket: bucket1024, slot: 0, fp: 1024, id: 2)
 
         // Put a dummy fingerprint in slot 0 and key 50_001 (index 3) or negative-cache key 77_777 in slot 1.
-        let missingCachedFp: UInt32 = 77_777
-        let bucketMissing = Int(UInt64(missingCachedFp &* multiplier) >> UInt64(shift))
+        let missingCachedFP: UInt32 = 77_777
+        let bucketMissing = Int(UInt64(missingCachedFP &* multiplier) >> UInt64(shift))
         if bucketMissing == bucket1024 {
-            writeCacheSlot(bucket: bucketMissing, slot: 1, fp: missingCachedFp, id: UInt32.max)
+            writeCacheSlot(bucket: bucketMissing, slot: 1, fp: missingCachedFP, id: UInt32.max)
         } else {
             writeCacheSlot(bucket: bucketMissing, slot: 0, fp: 0xDEAD_0001, id: UInt32.max)
-            writeCacheSlot(bucket: bucketMissing, slot: 1, fp: missingCachedFp, id: UInt32.max)
+            writeCacheSlot(bucket: bucketMissing, slot: 1, fp: missingCachedFP, id: UInt32.max)
         }
 
         func makeUncachedIndexerBuffer() -> [UInt8] {
@@ -199,7 +199,7 @@ struct SuccinctTests {
                 #expect(cached.lookupCache != nil)
                 #expect(uncached.lookupCache == nil)
 
-                let probes: [UInt32] = keys + [1, 18, 1025, missingCachedFp, 0xFFFF_FFFE]
+                let probes: [UInt32] = keys + [1, 18, 1025, missingCachedFP, 0xFFFF_FFFE]
                 for probe in probes {
                     let expectedIndex = uncached.index(of: probe)
                     let actualIndex = cached.index(of: probe)

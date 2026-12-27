@@ -140,8 +140,8 @@ struct SuffixWordVerbalizer: Sendable {
             )
         }
 
-        func readUInt8Array(_ sub: FlatTable, fieldId: Int) -> [Int] {
-            guard let raw = sub.bytes(fieldId) else {
+        func readUInt8Array(_ sub: FlatTable, fieldID: Int) -> [Int] {
+            guard let raw = sub.bytes(fieldID) else {
                 return []
             }
             return raw.map { Int($0) }
@@ -151,14 +151,14 @@ struct SuffixWordVerbalizer: Sendable {
             let beforeNe: [String]? = if valueTable.hasField(0) { valueTable.strings(0) } else { nil }
             let numRules: [(codePointBefore: String?, eq: [Int], pron: Replacements)]? = if valueTable.hasField(1) {
                 valueTable.tables(1).map { item in
-                    (item.string(0), readUInt8Array(item, fieldId: 1), readReplacements(item.table(2)))
+                    (item.string(0), readUInt8Array(item, fieldID: 1), readReplacements(item.table(2)))
                 }
             } else {
                 nil
             }
             let lastDigitRules: [(eq: [Int], pron: Replacements)]? = if valueTable.hasField(2) {
                 valueTable.tables(2).map { item in
-                    (readUInt8Array(item, fieldId: 0), readReplacements(item.table(1)))
+                    (readUInt8Array(item, fieldID: 0), readReplacements(item.table(1)))
                 }
             } else {
                 nil
@@ -190,8 +190,8 @@ struct SuffixWordVerbalizer: Sendable {
         }
         self.exceptionRules = loadedExceptions
 
-        func readMatchers(_ sub: FlatTable, fieldId: Int) -> [Matcher] {
-            sub.tables(fieldId).map { item in
+        func readMatchers(_ sub: FlatTable, fieldID: Int) -> [Matcher] {
+            sub.tables(fieldID).map { item in
                 Matcher(
                     val: Int(item.uint8(0)),
                     sokuon: item.uint8(1) == 1,
@@ -203,7 +203,7 @@ struct SuffixWordVerbalizer: Sendable {
             }
         }
 
-        let unidicValues = rulesTable.tables(3).map { readMatchers($0, fieldId: 0) }
+        let unidicValues = rulesTable.tables(3).map { readMatchers($0, fieldID: 0) }
         var loadedUnidic: [String: [Matcher]] = [:]
         for entry in rulesTable.tables(2) {
             loadedUnidic[entry.string(0) ?? ""] = unidicValues[Int(entry.uint32(1))]
@@ -212,7 +212,7 @@ struct SuffixWordVerbalizer: Sendable {
 
         var loadedGeneral: [Int: [Matcher]] = [:]
         for entry in rulesTable.tables(4) {
-            loadedGeneral[Int(entry.uint8(0))] = readMatchers(entry, fieldId: 1)
+            loadedGeneral[Int(entry.uint8(0))] = readMatchers(entry, fieldID: 1)
         }
         self.generalRules = loadedGeneral
     }
@@ -770,16 +770,16 @@ extension Populator {
         for boundary in 1..<length {
             var pairsByLeft: [Int: [(Int, SandhiInfo)]] = [:]
             var matchedLeftNodes: [Int] = []
-            for numId in lattice.endNodes[boundary] where isNumberNodeForSandhi(numId) {
-                for sufId in lattice.beginNodes[boundary] {
-                    let sufNode = lattice.nodes[sufId]
+            for numID in lattice.endNodes[boundary] where isNumberNodeForSandhi(numID) {
+                for sufID in lattice.beginNodes[boundary] {
+                    let sufNode = lattice.nodes[sufID]
                     if sufNode.hasSemioticType()
                         || sufNode.parts.count != 1
-                        || lattice.isFullyConnectedLeft(sufId) != true
-                        || verbalizer.isCounterSuffix(suffix: lattice.surface(of: sufId), reading: sufNode.parts[0].pron) != true {
+                        || lattice.isFullyConnectedLeft(sufID) != true
+                        || verbalizer.isCounterSuffix(suffix: lattice.surface(of: sufID), reading: sufNode.parts[0].pron) != true {
                         continue
                     }
-                    let numNode = lattice.nodes[numId]
+                    let numNode = lattice.nodes[numID]
                     let numPron = numNode.parts.last?.pron ?? ""
                     let sufPron = sufNode.parts[0].pron
                     let beforeChar: String = if 0 < numNode.begin {
@@ -788,41 +788,41 @@ extension Populator {
                         ""
                     }
                     guard let (outNum, outSuf) = verbalizer.verbalize(
-                        number: lattice.surface(of: numId),
-                        suffix: lattice.surface(of: sufId),
+                        number: lattice.surface(of: numID),
+                        suffix: lattice.surface(of: sufID),
                         numberReading: numPron,
                         suffixReading: sufPron,
-                        decimalFractionDigits: countDecimalFractionDigits(of: numId),
+                        decimalFractionDigits: countDecimalFractionDigits(of: numID),
                         codePointBefore: beforeChar
                     ) else {
                         continue
                     }
 
                     var info = SandhiInfo(
-                        existingLeft: numId,
-                        existingRight: sufId,
+                        existingLeft: numID,
+                        existingRight: sufID,
                         numPron: numPron,
                         sufPron: sufPron
                     )
                     if outNum != numPron {
-                        info.existingLeft = findExistingSandhiNode(matching: numId, lastPron: outNum)
+                        info.existingLeft = findExistingSandhiNode(matching: numID, lastPron: outNum)
                         if let existingL = info.existingLeft {
                             lattice.nodes[existingL].attributes.insert(.counterSandhiNumber)
                         }
                         info.numPron = outNum
                     }
                     if outSuf != sufPron {
-                        info.existingRight = findExistingSandhiNode(matching: sufId, lastPron: outSuf)
+                        info.existingRight = findExistingSandhiNode(matching: sufID, lastPron: outSuf)
                         info.sufPron = outSuf
                         if let existingR = info.existingRight {
                             lattice.nodes[existingR].attributes.insert(.counterSandhiSuffix)
                             lattice.nodes[existingR].semioticType = sufNode.semioticType
                         }
                     }
-                    pairsByLeft[numId, default: []].append((sufId, info))
+                    pairsByLeft[numID, default: []].append((sufID, info))
                 }
-                if pairsByLeft[numId] != nil {
-                    matchedLeftNodes.append(numId)
+                if pairsByLeft[numID] != nil {
+                    matchedLeftNodes.append(numID)
                 }
             }
             if matchedLeftNodes.isEmpty != true {
@@ -835,8 +835,8 @@ extension Populator {
         }
     }
 
-    private func countDecimalFractionDigits(of nodeId: Int) -> Int {
-        let node = lattice.nodes[nodeId]
+    private func countDecimalFractionDigits(of nodeID: Int) -> Int {
+        let node = lattice.nodes[nodeID]
         if node.semioticType != SemioticType.decimal.rawValue {
             return 0
         }
@@ -855,18 +855,18 @@ extension Populator {
         return 0
     }
 
-    private func findExistingSandhiNode(matching targetId: Int, lastPron: String) -> Int? {
-        let target = lattice.nodes[targetId]
-        for candidateId in lattice.beginNodes[target.begin] {
-            let candidate = lattice.nodes[candidateId]
+    private func findExistingSandhiNode(matching targetID: Int, lastPron: String) -> Int? {
+        let target = lattice.nodes[targetID]
+        for candidateID in lattice.beginNodes[target.begin] {
+            let candidate = lattice.nodes[candidateID]
             if candidate.end != target.end
-                || lattice.isFullyConnectedLeft(candidateId) != true
+                || lattice.isFullyConnectedLeft(candidateID) != true
                 || candidate.parts.last?.pron != lastPron
                 || candidate.parts.count != target.parts.count {
                 continue
             }
             if zip(candidate.parts.dropLast(), target.parts.dropLast()).allSatisfy({ $0.pron == $1.pron }) {
-                return candidateId
+                return candidateID
             }
         }
         return nil
@@ -888,14 +888,14 @@ extension Populator {
         var insertedRightByPron: [String: Int] = [:]
         var seenPairs = Set<[String]>()
 
-        for leftId in numNodes {
-            for (rightId, info) in pairsByLeft[leftId] ?? [] {
-                if lattice.nodes[leftId].hasSemioticType(),
+        for leftID in numNodes {
+            for (rightID, info) in pairsByLeft[leftID] ?? [] {
+                if lattice.nodes[leftID].hasSemioticType(),
                    let existingL = info.existingLeft {
-                    lattice.nodes[existingL].semioticType = lattice.nodes[leftId].semioticType
+                    lattice.nodes[existingL].semioticType = lattice.nodes[leftID].semioticType
                 }
-                let fullLeft = fullPronKey(for: leftId, replacingLastWith: info.numPron)
-                let fullRight = fullPronKey(for: rightId, replacingLastWith: info.sufPron)
+                let fullLeft = fullPronKey(for: leftID, replacingLastWith: info.numPron)
+                let fullRight = fullPronKey(for: rightID, replacingLastWith: info.sufPron)
                 if seenPairs.insert([fullLeft, fullRight]).inserted != true {
                     continue
                 }
@@ -904,7 +904,7 @@ extension Populator {
                 if let existingL = info.existingLeft ?? insertedLeftByPron[fullLeft] {
                     leftTarget = existingL
                 } else {
-                    let cloned = lattice.cloneNode(leftId)
+                    let cloned = lattice.cloneNode(leftID)
                     let lastPartIndex = lattice.nodes[cloned].parts.count - 1
                     lattice.nodes[cloned].parts[lastPartIndex].pron = info.numPron
                     insertedLeftByPron[fullLeft] = cloned
@@ -915,7 +915,7 @@ extension Populator {
                 if let existingR = info.existingRight ?? insertedRightByPron[fullRight] {
                     rightTarget = existingR
                 } else {
-                    let cloned = lattice.cloneNode(rightId)
+                    let cloned = lattice.cloneNode(rightID)
                     lattice.nodes[cloned].parts = [PronPart.plain(info.sufPron)]
                     insertedRightByPron[fullRight] = cloned
                     rightTarget = cloned
@@ -928,11 +928,11 @@ extension Populator {
         let allLeftNodes = lattice.endNodes[boundary]
         let allRightNodes = lattice.beginNodes[boundary]
         for rightIndex in 0..<rightOriginalCount {
-            let rightId = allRightNodes[rightIndex]
+            let rightID = allRightNodes[rightIndex]
             for leftIndex in 0..<leftOriginalCount {
-                lattice.addConstraint(from: allLeftNodes[leftIndex], to: rightId)
+                lattice.addConstraint(from: allLeftNodes[leftIndex], to: rightID)
             }
-            lattice.optimizePrevConstraints(of: rightId)
+            lattice.optimizePrevConstraints(of: rightID)
         }
         for leftIndex in leftOriginalCount..<allLeftNodes.count {
             lattice.nodes[allLeftNodes[leftIndex]].attributes.insert(.counterSandhiNumber)

@@ -94,14 +94,14 @@ struct ForeignToKana: @unchecked Sendable {
 
         let dimension = spellingCount + 1
         var computedEdgeWeights = Array(repeating: Float(0), count: dimension * dimension)
-        for leftId in 0..<dimension {
-            for rightId in 0..<dimension {
-                let combined = (UInt64(leftId + spellingCount) << 32) | UInt64(rightId + spellingCount)
+        for leftID in 0..<dimension {
+            for rightID in 0..<dimension {
+                let combined = (UInt64(leftID + spellingCount) << 32) | UInt64(rightID + spellingCount)
                 let fp = withUnsafeBytes(of: combined.littleEndian) { raw in
                     FarmHash.hash32(raw)
                 }
                 if let featureIndex = loadedIndexer.index(of: fp) {
-                    computedEdgeWeights[(leftId * dimension) + rightId] = loadedIndexer.weight(at: featureIndex)
+                    computedEdgeWeights[(leftID * dimension) + rightID] = loadedIndexer.weight(at: featureIndex)
                 }
             }
         }
@@ -264,12 +264,12 @@ struct ForeignToKana: @unchecked Sendable {
         var endNodes: [[Int]]
         let size: Int
 
-        init(size: Int, eosGid: Int) {
+        init(size: Int, eosGID: Int) {
             self.size = size
             var initialBegin = Array(repeating: [Int](), count: size + 1)
             var initialEnd = Array(repeating: [Int](), count: size + 1)
-            let bosNode = G2PNode(begin: 0, end: 0, romaji: [], gid: eosGid)
-            let eosNode = G2PNode(begin: size, end: size, romaji: [], gid: eosGid)
+            let bosNode = G2PNode(begin: 0, end: 0, romaji: [], gid: eosGID)
+            let eosNode = G2PNode(begin: size, end: size, romaji: [], gid: eosGID)
             initialEnd[0].append(0)
             initialBegin[size].append(1)
             self.nodes = [bosNode, eosNode]
@@ -292,12 +292,12 @@ struct ForeignToKana: @unchecked Sendable {
         }
 
         @inline(__always)
-        func hasEdge(from leftId: Int, to rightId: Int) -> Bool {
-            ForeignToKana.isValidEdge(left: nodes[leftId].romaji, right: nodes[rightId].romaji)
+        func hasEdge(from leftID: Int, to rightID: Int) -> Bool {
+            ForeignToKana.isValidEdge(left: nodes[leftID].romaji, right: nodes[rightID].romaji)
         }
 
         @inline(__always)
-        func isReachableFromBos(_ id: Int) -> Bool {
+        func isReachableFromBOS(_ id: Int) -> Bool {
             id == Self.bos || nodes[id].prev != nil
         }
     }
@@ -317,9 +317,9 @@ struct ForeignToKana: @unchecked Sendable {
         return true
     }
 
-    private static func romajiEntries(in g2pModel: G2PModel, for graphemeId: Int) -> [[UInt8]] {
-        var cursor = Int(g2pModel.offsets[graphemeId + 0])
-        let end = Int(g2pModel.offsets[graphemeId + 1])
+    private static func romajiEntries(in g2pModel: G2PModel, for graphemeID: Int) -> [[UInt8]] {
+        var cursor = Int(g2pModel.offsets[graphemeID + 0])
+        let end = Int(g2pModel.offsets[graphemeID + 1])
         var entries: [[UInt8]] = []
         while cursor < end {
             var value: UInt32 = 0
@@ -358,7 +358,7 @@ struct ForeignToKana: @unchecked Sendable {
             graphemeToCodePoint.append(graphemeToCodePoint[graphemeToCodePoint.count - 1] + count)
         }
 
-        var lattice = G2PLattice(size: totalScalars, eosGid: g2pModel.numSpellings)
+        var lattice = G2PLattice(size: totalScalars, eosGID: g2pModel.numSpellings)
         let utf8Bytes = Array(normalized.utf8)
         var graphemeToByte = [0]
         for cluster in clusters {
@@ -409,31 +409,31 @@ struct ForeignToKana: @unchecked Sendable {
         let totalSize = lattice.size
         for graphemeIndex in 0..<(graphemeToByte.count - 1) {
             let beginByte = graphemeToByte[graphemeIndex]
-            let beginCp = graphemeToCodePoint[graphemeIndex]
+            let beginCP = graphemeToCodePoint[graphemeIndex]
             let matches = textBytes[beginByte...].withUnsafeBytes { g2pModel.vocabulary.commonPrefixSearch($0) }
-            for (byteLength, graphemeId) in matches where 0 < byteLength {
+            for (byteLength, graphemeID) in matches where 0 < byteLength {
                 guard let endGrapheme = byteToGrapheme[beginByte + byteLength] else {
                     continue
                 }
-                let endCp = graphemeToCodePoint[endGrapheme]
-                for romaji in Self.romajiEntries(in: g2pModel, for: graphemeId) {
-                    if beginCp == 0 && romaji.first == UInt8(ascii: "-") {
+                let endCP = graphemeToCodePoint[endGrapheme]
+                for romaji in Self.romajiEntries(in: g2pModel, for: graphemeID) {
+                    if beginCP == 0 && romaji.first == UInt8(ascii: "-") {
                         continue
                     }
                     let containsQuote = romaji.contains(UInt8(ascii: "'"))
                     if containsQuote {
-                        if endCp != totalSize || romaji.last != UInt8(ascii: "'") {
+                        if endCP != totalSize || romaji.last != UInt8(ascii: "'") {
                             continue
                         }
                     }
-                    if containsQuote != true && endCp == totalSize && Self.isValidFinalRomaji(romaji.last ?? 0) != true {
+                    if containsQuote != true && endCP == totalSize && Self.isValidFinalRomaji(romaji.last ?? 0) != true {
                         continue
                     }
                     lattice.insert(
-                        begin: beginCp,
-                        end: endCp,
+                        begin: beginCP,
+                        end: endCP,
                         romaji: romaji,
-                        gid: graphemeId
+                        gid: graphemeID
                     )
                 }
             }
@@ -546,8 +546,8 @@ struct ForeignToKana: @unchecked Sendable {
         let rightContext = 5
         let maxWindow = 6
 
-        for nodeId in 2..<lattice.nodes.count {
-            let node = lattice.nodes[nodeId]
+        for nodeID in 2..<lattice.nodes.count {
+            let node = lattice.nodes[nodeID]
             let beginG = codePointToGrapheme[node.begin]
             let endG = codePointToGrapheme[node.end]
             var accumulator = FeatureScoreAccumulator(indexer: g2pModel.indexer)
@@ -703,7 +703,7 @@ struct ForeignToKana: @unchecked Sendable {
             environment.append(contentsOf: phonAfter.prefix(2))
             addG2PFeature("R_SHAPE+ENV", parts: [romajiShape[...], environment[...]])
 
-            lattice.nodes[nodeId].score = accumulator.score
+            lattice.nodes[nodeID].score = accumulator.score
         }
     }
 
@@ -713,55 +713,55 @@ struct ForeignToKana: @unchecked Sendable {
     private static func edgeScore(
         _ lattice: G2PLattice,
         g2pModel: G2PModel,
-        from leftId: Int,
-        to rightId: Int
+        from leftID: Int,
+        to rightID: Int
     ) -> Float {
-        let edgeOffset = (lattice.nodes[leftId].gid * (g2pModel.numSpellings + 1)) + lattice.nodes[rightId].gid
-        return lattice.nodes[rightId].score + g2pModel.edgeWeights[edgeOffset]
+        let edgeOffset = (lattice.nodes[leftID].gid * (g2pModel.numSpellings + 1)) + lattice.nodes[rightID].gid
+        return lattice.nodes[rightID].score + g2pModel.edgeWeights[edgeOffset]
     }
 
     private func selectBestPredecessor(
         _ lattice: inout G2PLattice,
         g2pModel: G2PModel,
-        for rightId: Int
+        for rightID: Int
     ) {
-        lattice.nodes[rightId].prev = nil
+        lattice.nodes[rightID].prev = nil
         var bestPredecessor: Int? = nil
         var bestScore: Float = 0
-        for leftId in lattice.endNodes[lattice.nodes[rightId].begin] {
-            if lattice.hasEdge(from: leftId, to: rightId) != true || lattice.isReachableFromBos(leftId) != true {
+        for leftID in lattice.endNodes[lattice.nodes[rightID].begin] {
+            if lattice.hasEdge(from: leftID, to: rightID) != true || lattice.isReachableFromBOS(leftID) != true {
                 continue
             }
-            let candidate = lattice.nodes[leftId].backtrace + Self.edgeScore(
+            let candidate = lattice.nodes[leftID].backtrace + Self.edgeScore(
                 lattice,
                 g2pModel: g2pModel,
-                from: leftId,
-                to: rightId
+                from: leftID,
+                to: rightID
             )
             if bestPredecessor == nil || bestScore < candidate {
-                bestPredecessor = leftId
+                bestPredecessor = leftID
                 bestScore = candidate
             }
         }
         if let chosen = bestPredecessor {
-            lattice.nodes[rightId].prev = chosen
-            lattice.nodes[rightId].backtrace = bestScore
+            lattice.nodes[rightID].prev = chosen
+            lattice.nodes[rightID].backtrace = bestScore
         }
     }
 
     private func decodeViterbi(_ lattice: inout G2PLattice, g2pModel: G2PModel) -> [Int]? {
         for endPos in 0...lattice.size {
-            for rightId in lattice.endNodes[endPos] where rightId != G2PLattice.bos {
-                selectBestPredecessor(&lattice, g2pModel: g2pModel, for: rightId)
+            for rightID in lattice.endNodes[endPos] where rightID != G2PLattice.bos {
+                selectBestPredecessor(&lattice, g2pModel: g2pModel, for: rightID)
             }
         }
         selectBestPredecessor(&lattice, g2pModel: g2pModel, for: G2PLattice.eos)
 
         var reversedPath: [Int] = []
         var cursor = lattice.nodes[G2PLattice.eos].prev
-        while let nodeId = cursor, lattice.nodes[nodeId].prev != nil {
-            reversedPath.append(nodeId)
-            cursor = lattice.nodes[nodeId].prev
+        while let nodeID = cursor, lattice.nodes[nodeID].prev != nil {
+            reversedPath.append(nodeID)
+            cursor = lattice.nodes[nodeID].prev
         }
         if reversedPath.isEmpty || lattice.nodes[reversedPath[reversedPath.count - 1]].prev != G2PLattice.bos {
             return nil
@@ -772,17 +772,17 @@ struct ForeignToKana: @unchecked Sendable {
     private func computeUnreachableNodes(_ lattice: G2PLattice) -> Set<Int> {
         var unreachable = Set<Int>()
         for endPos in 0...lattice.size {
-            for rightId in lattice.endNodes[endPos] where rightId != G2PLattice.bos {
-                let hasValidLeft = lattice.endNodes[lattice.nodes[rightId].begin].contains { leftId in
-                    lattice.hasEdge(from: leftId, to: rightId) && unreachable.contains(leftId) != true
+            for rightID in lattice.endNodes[endPos] where rightID != G2PLattice.bos {
+                let hasValidLeft = lattice.endNodes[lattice.nodes[rightID].begin].contains { leftID in
+                    lattice.hasEdge(from: leftID, to: rightID) && unreachable.contains(leftID) != true
                 }
                 if hasValidLeft != true {
-                    unreachable.insert(rightId)
+                    unreachable.insert(rightID)
                 }
             }
         }
-        let eosReachable = lattice.endNodes[lattice.size].contains { leftId in
-            lattice.hasEdge(from: leftId, to: G2PLattice.eos) && unreachable.contains(leftId) != true
+        let eosReachable = lattice.endNodes[lattice.size].contains { leftID in
+            lattice.hasEdge(from: leftID, to: G2PLattice.eos) && unreachable.contains(leftID) != true
         }
         if eosReachable != true {
             unreachable.insert(G2PLattice.eos)
@@ -790,12 +790,12 @@ struct ForeignToKana: @unchecked Sendable {
 
         var endPos = lattice.size
         while 0 <= endPos {
-            for leftId in lattice.endNodes[endPos].reversed() {
-                let hasValidRight = lattice.beginNodes[lattice.nodes[leftId].end].contains { rightId in
-                    unreachable.contains(rightId) != true && lattice.hasEdge(from: leftId, to: rightId)
+            for leftID in lattice.endNodes[endPos].reversed() {
+                let hasValidRight = lattice.beginNodes[lattice.nodes[leftID].end].contains { rightID in
+                    unreachable.contains(rightID) != true && lattice.hasEdge(from: leftID, to: rightID)
                 }
                 if hasValidRight != true {
-                    unreachable.insert(leftId)
+                    unreachable.insert(leftID)
                 }
             }
             endPos -= 1
@@ -929,36 +929,36 @@ struct ForeignToKana: @unchecked Sendable {
                 return path
             }
 
-            for leftId in lattice.endNodes[lattice.nodes[top.node].begin] {
-                if lattice.hasEdge(from: leftId, to: top.node) != true
-                    || unreachable.contains(leftId)
-                    || lattice.isReachableFromBos(leftId) != true {
+            for leftID in lattice.endNodes[lattice.nodes[top.node].begin] {
+                if lattice.hasEdge(from: leftID, to: top.node) != true
+                    || unreachable.contains(leftID)
+                    || lattice.isReachableFromBOS(leftID) != true {
                     continue
                 }
                 if Self.maxConstrainedHypotheses <= arena.count {
                     return nil
                 }
                 guard let nextPrefix = Self.transitionPrefix(
-                    romaji: lattice.nodes[leftId].romaji,
-                    isStartOfText: lattice.nodes[leftId].begin == 0,
+                    romaji: lattice.nodes[leftID].romaji,
+                    isStartOfText: lattice.nodes[leftID].begin == 0,
                     existingPrefix: top.prefix
                 ) else {
                     continue
                 }
-                if closed.contains(SearchState(node: leftId, prefix: nextPrefix)) {
+                if closed.contains(SearchState(node: leftID, prefix: nextPrefix)) {
                     continue
                 }
                 let gx = Self.edgeScore(
                     lattice,
                     g2pModel: g2pModel,
-                    from: leftId,
+                    from: leftID,
                     to: top.node
                 ) + top.gx
-                let fx = lattice.nodes[leftId].backtrace + gx
+                let fx = lattice.nodes[leftID].backtrace + gx
                 let newIndex = arena.count
                 arena.append(
                     HypothesisRecord(
-                        node: leftId,
+                        node: leftID,
                         nextIndex: topEntry.arenaIndex,
                         prefix: nextPrefix,
                         fx: fx,

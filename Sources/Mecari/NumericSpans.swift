@@ -206,7 +206,7 @@ enum NumericSpans {
             return result
         }
         result.span.begin = begin
-        result.span.beginWs = text.findLastPrecedingSpace(before: begin)
+        result.span.beginWS = text.findLastPrecedingSpace(before: begin)
         index = begin + 1
         while index < limit {
             if NumberVerbalization.isArabicDigit(text.scalars[index]) != true {
@@ -241,7 +241,7 @@ enum NumericSpans {
             return result
         }
         result.span.begin = begin
-        result.span.beginWs = text.findLastPrecedingSpace(before: begin)
+        result.span.beginWS = text.findLastPrecedingSpace(before: begin)
 
         var hasArabicDigit = false
         index = begin
@@ -302,7 +302,7 @@ enum NumericSpans {
             return result
         }
         result.span.begin = begin
-        result.span.beginWs = text.findLastPrecedingSpace(before: begin)
+        result.span.beginWS = text.findLastPrecedingSpace(before: begin)
 
         if NumberVerbalization.isArabicDigit(text.scalars[begin]) {
             var cursor = begin + 1
@@ -471,7 +471,7 @@ enum NumericSpans {
     private static func mergeSpanSlice(_ spans: ArraySlice<NumericSpan>) -> NumericSpan {
         var merged = NumericSpan(
             span: Span(
-                beginWs: spans[spans.startIndex].span.beginWs,
+                beginWS: spans[spans.startIndex].span.beginWS,
                 begin: spans[spans.startIndex].span.begin,
                 end: spans[spans.endIndex - 1].span.end
             )
@@ -486,7 +486,7 @@ enum NumericSpans {
     static func sortSpans(_ spans: inout [NumericSpan]) {
         spans.sort { left, right in
             left.span.end < right.span.end
-                || (left.span.end == right.span.end && left.span.beginWs < right.span.beginWs)
+                || (left.span.end == right.span.end && left.span.beginWS < right.span.beginWS)
         }
     }
 
@@ -816,14 +816,14 @@ enum NumericSpans {
         var index = 0
         outerLoop: while index < spans.count {
             while spans[index].isDecimalFrac() {
-                let beginWs = spans[index].span.beginWs
+                let beginWS = spans[index].span.beginWS
                 let end = spans[index].span.end
                 while true {
                     index += 1
                     if index == spans.count {
                         break outerLoop
                     }
-                    if spans[index].span.beginWs != beginWs || spans[index].span.end < end {
+                    if spans[index].span.beginWS != beginWS || spans[index].span.end < end {
                         break
                     }
                     spans[index].span = Span.notFound()
@@ -843,7 +843,7 @@ enum NumericSpans {
             }
             var splitSpan = findNextAllNumber(
                 in: text,
-                from: current.span.beginWs,
+                from: current.span.beginWS,
                 limit: current.span.end - 1
             )
             if splitSpan.span.isFound() != true {
@@ -865,7 +865,7 @@ enum NumericSpans {
             }
             let limit = spans[index].span.end
             var cursor = NumericSpan()
-            cursor.span.end = spans[index].span.beginWs
+            cursor.span.end = spans[index].span.beginWS
             while true {
                 cursor = findNextArabicNumber(
                     in: text,
@@ -889,7 +889,7 @@ enum NumericSpans {
         sortSpans(&spans)
         if 2 <= spans.count {
             for index in 0..<(spans.count - 1) {
-                if spans[index + 0].span.beginWs == spans[index + 1].span.beginWs
+                if spans[index + 0].span.beginWS == spans[index + 1].span.beginWS
                     && spans[index + 0].span.end == spans[index + 1].span.end {
                     spans[index + 0].span = Span.notFound()
                 }

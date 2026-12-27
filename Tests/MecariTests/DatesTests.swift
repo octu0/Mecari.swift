@@ -23,7 +23,7 @@ struct DatesTests {
         pop.populateAfterDictionary()
         return pop.lattice.nodes
             .enumerated()
-            .compactMap { nodeId, node in
+            .compactMap { nodeID, node in
                 guard let sType = SemioticType(rawValue: node.semioticType) else {
                     return nil
                 }
@@ -31,7 +31,7 @@ struct DatesTests {
                 case .dateDM, .dateMD, .dateMY, .dateYM, .dateYMD, .dateDMY, .dateMDY, .dateRYMD, .yearsList:
                     return (
                         type: sType,
-                        surface: pop.lattice.surface(of: nodeId),
+                        surface: pop.lattice.surface(of: nodeID),
                         pron: node.parts.map(\.pron).joined(separator: " ")
                     )
                 default:

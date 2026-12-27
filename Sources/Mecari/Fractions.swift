@@ -141,7 +141,7 @@ extension Populator {
             return false
         }
 
-        if 0 < numerator.span.beginWs && Self.isFractionSeparator(scalars[numerator.span.beginWs - 1]) {
+        if 0 < numerator.span.beginWS && Self.isFractionSeparator(scalars[numerator.span.beginWS - 1]) {
             return false
         }
         let endPos = denominator.span.end
@@ -177,13 +177,13 @@ extension Populator {
 
             let mergedSpan: Span = if let intSpan = matchedIntSpan {
                 Span(
-                    beginWs: intSpan.span.beginWs,
+                    beginWS: intSpan.span.beginWS,
                     begin: intSpan.span.begin,
                     end: position + 1
                 )
             } else {
                 Span(
-                    beginWs: text.findLastPrecedingSpace(before: position),
+                    beginWS: text.findLastPrecedingSpace(before: position),
                     begin: position,
                     end: position + 1
                 )
@@ -213,7 +213,7 @@ extension Populator {
                 let numSpan = spans[index + 1]
                 let denSpan = spans[index + 2]
                 let merged = Span(
-                    beginWs: intSpan.span.beginWs,
+                    beginWS: intSpan.span.beginWS,
                     begin: intSpan.span.begin,
                     end: denSpan.span.end
                 )
@@ -233,7 +233,7 @@ extension Populator {
                 let numSpan = spans[index + 0]
                 let denSpan = spans[index + 1]
                 let merged = Span(
-                    beginWs: numSpan.span.beginWs,
+                    beginWS: numSpan.span.beginWS,
                     begin: numSpan.span.begin,
                     end: denSpan.span.end
                 )

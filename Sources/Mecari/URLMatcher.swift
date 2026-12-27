@@ -1,13 +1,13 @@
 // Ported from google/mecari (Apache License 2.0).
 
 /// Classification of code points belonging to URL, IP, MAC, port, or path spans.
-enum UrlSpanType: UInt8, Equatable, Sendable {
+enum URLSpanType: UInt8, Equatable, Sendable {
     case none = 0
     case urlScheme = 1
     case urlUser = 2
     case urlDomain = 3
-    case urlIp = 4
-    case urlMac = 5
+    case urlIP = 4
+    case urlMAC = 5
     case urlPort = 6
     case urlPathQueryFragment = 7
 
@@ -21,9 +21,9 @@ enum UrlSpanType: UInt8, Equatable, Sendable {
             return "URL_USER"
         case .urlDomain:
             return "URL_DOMAIN"
-        case .urlIp:
+        case .urlIP:
             return "URL_IP"
-        case .urlMac:
+        case .urlMAC:
             return "URL_MAC"
         case .urlPort:
             return "URL_PORT"
@@ -34,8 +34,8 @@ enum UrlSpanType: UInt8, Equatable, Sendable {
 }
 
 /// Half-open code-point range tagged with a URL component type.
-struct UrlSpan: Equatable, Sendable {
-    var type: UrlSpanType
+struct URLSpan: Equatable, Sendable {
+    var type: URLSpanType
     var begin: Int
     var end: Int
 
@@ -45,8 +45,8 @@ struct UrlSpan: Equatable, Sendable {
 }
 
 /// Deterministic matcher for URLs with or without scheme, IPv4/IPv6, MAC addresses, ports, and RFC 3986 tails.
-enum UrlMatcher {
-    private static let urlAllowedAscii: [UInt8] = [
+enum URLMatcher {
+    private static let urlAllowedASCII: [UInt8] = [
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -57,7 +57,7 @@ enum UrlMatcher {
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0
     ]
 
-    private static let confidentLowerTlds: Set<String> = [
+    private static let confidentLowerTLDs: Set<String> = [
         "aero", "asia", "biz", "cat", "com", "coop", "edu", "foo", "google", "gov",
         "info", "int", "jobs", "mil", "mobi", "museum", "name", "net", "ninja", "org",
         "pro", "tel", "travel", "xxx", "xyz",
@@ -89,46 +89,46 @@ enum UrlMatcher {
     }
 
     private struct CaptureResult {
-        var matches: [UrlSpan]
+        var matches: [URLSpan]
         var nextPos: Int
     }
 
     @inline(__always)
-    private static func isAsciiAlpha(_ cp: UInt32) -> Bool {
+    private static func isASCIIAlpha(_ cp: UInt32) -> Bool {
         (0x41 <= cp && cp <= 0x5A) || (0x61 <= cp && cp <= 0x7A)
     }
 
     @inline(__always)
-    private static func isAsciiDigit(_ cp: UInt32) -> Bool {
+    private static func isASCIIDigit(_ cp: UInt32) -> Bool {
         0x30 <= cp && cp <= 0x39
     }
 
     @inline(__always)
-    private static func isAsciiAlnum(_ cp: UInt32) -> Bool {
-        isAsciiAlpha(cp) || isAsciiDigit(cp)
+    private static func isASCIIAlnum(_ cp: UInt32) -> Bool {
+        isASCIIAlpha(cp) || isASCIIDigit(cp)
     }
 
     @inline(__always)
-    private static func isAsciiHexDigit(_ cp: UInt32) -> Bool {
-        isAsciiDigit(cp) || (0x41 <= cp && cp <= 0x46) || (0x61 <= cp && cp <= 0x66)
+    private static func isASCIIHexDigit(_ cp: UInt32) -> Bool {
+        isASCIIDigit(cp) || (0x41 <= cp && cp <= 0x46) || (0x61 <= cp && cp <= 0x66)
     }
 
     @inline(__always)
-    private static func isUrlChar(_ cp: UInt32) -> Bool {
+    private static func isURLChar(_ cp: UInt32) -> Bool {
         if 0x7F < cp {
             return false
         }
-        return urlAllowedAscii[Int(cp)] != 0
+        return urlAllowedASCII[Int(cp)] != 0
     }
 
-    static func isConfidentTld(_ tld: String) -> Bool {
+    static func isConfidentTLD(_ tld: String) -> Bool {
         if tld.isEmpty {
             return false
         }
         let bytes = Array(tld.utf8)
         let allLower = bytes.allSatisfy { 0x61 <= $0 && $0 <= 0x7A }
         if allLower {
-            return confidentLowerTlds.contains(tld)
+            return confidentLowerTLDs.contains(tld)
         }
         let allUpper = bytes.allSatisfy { 0x41 <= $0 && $0 <= 0x5A }
         if allUpper {
@@ -136,26 +136,26 @@ enum UrlMatcher {
                 decoding: bytes.map { $0 + 0x20 },
                 as: UTF8.self
             )
-            return confidentLowerTlds.contains(lowered)
+            return confidentLowerTLDs.contains(lowered)
         }
         return false
     }
 
     /// Scans `scalars` left-to-right and returns all matched URL component spans.
-    static func findUrls(
+    static func findURLs(
         scalars: [UInt32],
         properties: [CodePointProperties]
-    ) -> [UrlSpan] {
-        var result: [UrlSpan] = []
+    ) -> [URLSpan] {
+        var result: [URLSpan] = []
         let length = scalars.count
         var pos = 0
         while pos < length {
             let cp = scalars[pos]
-            if isAsciiAlnum(cp) != true && cp != 0x3A {
+            if isASCIIAlnum(cp) != true && cp != 0x3A {
                 pos += 1
                 continue
             }
-            let match = matchUrl(
+            let match = matchURL(
                 scalars: scalars,
                 properties: properties,
                 begin: pos
@@ -168,25 +168,25 @@ enum UrlMatcher {
             } else {
                 repeat {
                     pos += 1
-                } while pos < length && isAsciiAlnum(scalars[pos])
+                } while pos < length && isASCIIAlnum(scalars[pos])
             }
         }
         return result
     }
 
     /// Expands matched URL spans into a per-code-point lookup table, or returns an empty array when no URLs exist.
-    static func buildCodePointUrlTypes(
+    static func buildCodePointURLTypes(
         scalars: [UInt32],
         properties: [CodePointProperties]
-    ) -> [UrlSpanType] {
-        let spans = findUrls(
+    ) -> [URLSpanType] {
+        let spans = findURLs(
             scalars: scalars,
             properties: properties
         )
         if spans.isEmpty {
             return []
         }
-        var types = [UrlSpanType](repeating: .none, count: scalars.count)
+        var types = [URLSpanType](repeating: .none, count: scalars.count)
         for span in spans {
             for index in span.begin..<span.end {
                 types[index] = span.type
@@ -198,7 +198,7 @@ enum UrlMatcher {
     private static func matchScheme(scalars: [UInt32], begin: Int) -> MatchOutcome {
         let length = scalars.count
         var cursor = begin
-        while cursor < length && isAsciiAlpha(scalars[cursor]) {
+        while cursor < length && isASCIIAlpha(scalars[cursor]) {
             cursor += 1
         }
         let alphaCount = cursor - begin
@@ -223,14 +223,14 @@ enum UrlMatcher {
         if atPos <= begin {
             return MatchOutcome(matched: false, pos: 0)
         }
-        if isAsciiAlnum(scalars[begin]) != true {
+        if isASCIIAlnum(scalars[begin]) != true {
             return MatchOutcome(matched: false, pos: 0)
         }
         let userLen = atPos - begin
         if 2 < userLen {
             for index in (begin + 1)..<(atPos - 1) {
                 let cp = scalars[index]
-                let allowed = isAsciiAlnum(cp)
+                let allowed = isASCIIAlnum(cp)
                     || cp == 0x5F
                     || cp == 0x2D
                     || cp == 0x2E
@@ -243,7 +243,7 @@ enum UrlMatcher {
         }
         if 1 < userLen {
             let tail = scalars[atPos - 1]
-            if isAsciiAlnum(tail) != true && tail != 0x5F && tail != 0x2D {
+            if isASCIIAlnum(tail) != true && tail != 0x5F && tail != 0x2D {
                 return MatchOutcome(matched: false, pos: 0)
             }
         }
@@ -280,13 +280,13 @@ enum UrlMatcher {
         return lastMatch
     }
 
-    private static func matchIpV4Segment(scalars: [UInt32], from pos: Int) -> MatchOutcome {
+    private static func matchIPv4Segment(scalars: [UInt32], from pos: Int) -> MatchOutcome {
         let length = scalars.count
-        if length <= pos || isAsciiDigit(scalars[pos]) != true {
+        if length <= pos || isASCIIDigit(scalars[pos]) != true {
             return MatchOutcome(matched: false, pos: pos)
         }
-        if scalars[pos] == 0x31 && (pos + 1) < length && isAsciiDigit(scalars[pos + 1]) {
-            if (pos + 2) < length && isAsciiDigit(scalars[pos + 2]) {
+        if scalars[pos] == 0x31 && (pos + 1) < length && isASCIIDigit(scalars[pos + 1]) {
+            if (pos + 2) < length && isASCIIDigit(scalars[pos + 2]) {
                 return MatchOutcome(matched: true, pos: pos + 3)
             }
             return MatchOutcome(matched: true, pos: pos + 2)
@@ -294,24 +294,24 @@ enum UrlMatcher {
         if scalars[pos] == 0x32 && (pos + 2) < length {
             let second = scalars[pos + 1]
             let third = scalars[pos + 2]
-            if 0x30 <= second && second <= 0x34 && isAsciiDigit(third) {
+            if 0x30 <= second && second <= 0x34 && isASCIIDigit(third) {
                 return MatchOutcome(matched: true, pos: pos + 3)
             }
             if second == 0x35 && 0x30 <= third && third <= 0x34 {
                 return MatchOutcome(matched: true, pos: pos + 3)
             }
         }
-        if (pos + 1) < length && isAsciiDigit(scalars[pos + 1]) {
+        if (pos + 1) < length && isASCIIDigit(scalars[pos + 1]) {
             return MatchOutcome(matched: true, pos: pos + 2)
         }
         return MatchOutcome(matched: true, pos: pos + 1)
     }
 
-    private static func matchIpV4(scalars: [UInt32], begin: Int) -> MatchOutcome {
+    private static func matchIPv4(scalars: [UInt32], begin: Int) -> MatchOutcome {
         let length = scalars.count
         var cursor = begin
         for _ in 0..<3 {
-            let seg = matchIpV4Segment(scalars: scalars, from: cursor)
+            let seg = matchIPv4Segment(scalars: scalars, from: cursor)
             if seg.matched != true {
                 return MatchOutcome(matched: false, pos: seg.pos)
             }
@@ -320,27 +320,27 @@ enum UrlMatcher {
             }
             cursor = seg.pos + 1
         }
-        let fourth = matchIpV4Segment(scalars: scalars, from: cursor)
+        let fourth = matchIPv4Segment(scalars: scalars, from: cursor)
         if fourth.matched != true {
             return MatchOutcome(matched: false, pos: fourth.pos)
         }
         let endPos = fourth.pos
         if endPos < length {
-            if isAsciiDigit(scalars[endPos]) {
+            if isASCIIDigit(scalars[endPos]) {
                 return MatchOutcome(matched: false, pos: endPos)
             }
-            if scalars[endPos] == 0x2E && (endPos + 1) < length && isAsciiDigit(scalars[endPos + 1]) {
+            if scalars[endPos] == 0x2E && (endPos + 1) < length && isASCIIDigit(scalars[endPos + 1]) {
                 return MatchOutcome(matched: false, pos: endPos + 1)
             }
         }
         return MatchOutcome(matched: true, pos: endPos)
     }
 
-    private static func matchIpV6Segment(scalars: [UInt32], from pos: Int) -> MatchOutcome {
+    private static func matchIPv6Segment(scalars: [UInt32], from pos: Int) -> MatchOutcome {
         let length = scalars.count
         var cursor = pos
         let limit = min(length, pos + 4)
-        while cursor < limit && isAsciiHexDigit(scalars[cursor]) {
+        while cursor < limit && isASCIIHexDigit(scalars[cursor]) {
             cursor += 1
         }
         if cursor == pos {
@@ -349,23 +349,23 @@ enum UrlMatcher {
         return MatchOutcome(matched: true, pos: cursor)
     }
 
-    private static func hasValidIpV6RightContext(scalars: [UInt32], at pos: Int) -> Bool {
+    private static func hasValidIPv6RightContext(scalars: [UInt32], at pos: Int) -> Bool {
         let length = scalars.count
         if (pos + 1) < length && scalars[pos] == 0x3A {
             let next = scalars[pos + 1]
-            if isAsciiHexDigit(next) || next == 0x3A {
+            if isASCIIHexDigit(next) || next == 0x3A {
                 return false
             }
         }
         return true
     }
 
-    private static func matchIpV6SegmentChain(
+    private static func matchIPv6SegmentChain(
         scalars: [UInt32],
         from pos: Int,
         maxLeadingColonSegments: Int
     ) -> MatchOutcome {
-        let first = matchIpV6Segment(scalars: scalars, from: pos)
+        let first = matchIPv6Segment(scalars: scalars, from: pos)
         if first.matched != true {
             return first
         }
@@ -373,7 +373,7 @@ enum UrlMatcher {
         var cursor = first.pos
         var extraCount = 0
         while extraCount < maxLeadingColonSegments && cursor < length && scalars[cursor] == 0x3A {
-            let nextSeg = matchIpV6Segment(scalars: scalars, from: cursor + 1)
+            let nextSeg = matchIPv6Segment(scalars: scalars, from: cursor + 1)
             if nextSeg.matched != true {
                 break
             }
@@ -383,11 +383,11 @@ enum UrlMatcher {
         return MatchOutcome(matched: true, pos: cursor)
     }
 
-    private static func matchIpV6Full(scalars: [UInt32], begin: Int) -> MatchOutcome {
+    private static func matchIPv6Full(scalars: [UInt32], begin: Int) -> MatchOutcome {
         let length = scalars.count
         var cursor = begin
         for _ in 0..<7 {
-            let seg = matchIpV6Segment(scalars: scalars, from: cursor)
+            let seg = matchIPv6Segment(scalars: scalars, from: cursor)
             if seg.matched != true {
                 return MatchOutcome(matched: false, pos: seg.pos)
             }
@@ -396,22 +396,22 @@ enum UrlMatcher {
             }
             cursor = seg.pos + 1
         }
-        let eighth = matchIpV6Segment(scalars: scalars, from: cursor)
+        let eighth = matchIPv6Segment(scalars: scalars, from: cursor)
         if eighth.matched != true {
             return MatchOutcome(matched: false, pos: eighth.pos)
         }
-        if hasValidIpV6RightContext(scalars: scalars, at: eighth.pos) != true {
+        if hasValidIPv6RightContext(scalars: scalars, at: eighth.pos) != true {
             return MatchOutcome(matched: false, pos: eighth.pos)
         }
         return MatchOutcome(matched: true, pos: eighth.pos)
     }
 
-    private static func matchIpAddr(scalars: [UInt32], begin: Int) -> MatchOutcome {
-        let v4 = matchIpV4(scalars: scalars, begin: begin)
+    private static func matchIPAddr(scalars: [UInt32], begin: Int) -> MatchOutcome {
+        let v4 = matchIPv4(scalars: scalars, begin: begin)
         if v4.matched {
             return v4
         }
-        let v6Full = matchIpV6Full(scalars: scalars, begin: begin)
+        let v6Full = matchIPv6Full(scalars: scalars, begin: begin)
         if v6Full.matched {
             return v6Full
         }
@@ -421,13 +421,13 @@ enum UrlMatcher {
         // Shorthand IPv6 starting with `::`.
         if (begin + 2) <= length && scalars[begin + 0] == 0x3A && scalars[begin + 1] == 0x3A {
             let afterDoubleColon = begin + 2
-            let chain = matchIpV6SegmentChain(
+            let chain = matchIPv6SegmentChain(
                 scalars: scalars,
                 from: afterDoubleColon,
                 maxLeadingColonSegments: 7
             )
             let candidateEnd = if chain.matched { chain.pos } else { afterDoubleColon }
-            if hasValidIpV6RightContext(scalars: scalars, at: candidateEnd) {
+            if hasValidIPv6RightContext(scalars: scalars, at: candidateEnd) {
                 return MatchOutcome(matched: true, pos: candidateEnd)
             }
         }
@@ -437,7 +437,7 @@ enum UrlMatcher {
         var leftSegments = 0
         var foundDoubleColon = false
         while leftSegments < 7 {
-            let seg = matchIpV6Segment(scalars: scalars, from: cursor)
+            let seg = matchIPv6Segment(scalars: scalars, from: cursor)
             if seg.matched != true {
                 maxNext = max(maxNext, seg.pos)
                 break
@@ -471,25 +471,25 @@ enum UrlMatcher {
             numColons += 1
         }
         let maxExtra = if numColons < 7 { 7 - numColons } else { 0 }
-        let rightChain = matchIpV6SegmentChain(
+        let rightChain = matchIPv6SegmentChain(
             scalars: scalars,
             from: cursor,
             maxLeadingColonSegments: maxExtra
         )
         let rightEnd = if rightChain.matched { rightChain.pos } else { cursor }
-        if hasValidIpV6RightContext(scalars: scalars, at: rightEnd) {
+        if hasValidIPv6RightContext(scalars: scalars, at: rightEnd) {
             return MatchOutcome(matched: true, pos: rightEnd)
         }
         return MatchOutcome(matched: false, pos: max(maxNext, rightEnd))
     }
 
-    private static func matchMacAddr(scalars: [UInt32], begin: Int) -> MatchOutcome {
+    private static func matchMACAddr(scalars: [UInt32], begin: Int) -> MatchOutcome {
         let length = scalars.count
         var cursor = begin
         for _ in 0..<5 {
             if length <= (cursor + 2)
-                || isAsciiHexDigit(scalars[cursor + 0]) != true
-                || isAsciiHexDigit(scalars[cursor + 1]) != true {
+                || isASCIIHexDigit(scalars[cursor + 0]) != true
+                || isASCIIHexDigit(scalars[cursor + 1]) != true {
                 return MatchOutcome(matched: false, pos: cursor)
             }
             let sep = scalars[cursor + 2]
@@ -499,8 +499,8 @@ enum UrlMatcher {
             cursor += 3
         }
         if length <= (cursor + 1)
-            || isAsciiHexDigit(scalars[cursor + 0]) != true
-            || isAsciiHexDigit(scalars[cursor + 1]) != true {
+            || isASCIIHexDigit(scalars[cursor + 0]) != true
+            || isASCIIHexDigit(scalars[cursor + 1]) != true {
             return MatchOutcome(matched: false, pos: cursor)
         }
         return MatchOutcome(matched: true, pos: cursor + 2)
@@ -508,15 +508,15 @@ enum UrlMatcher {
 
     private static func matchPort(scalars: [UInt32], begin: Int) -> MatchOutcome {
         let length = scalars.count
-        if length <= (begin + 1) || scalars[begin] != 0x3A || isAsciiDigit(scalars[begin + 1]) != true {
+        if length <= (begin + 1) || scalars[begin] != 0x3A || isASCIIDigit(scalars[begin + 1]) != true {
             return MatchOutcome(matched: false, pos: 0)
         }
         var cursor = begin + 2
         let limit = min(length, begin + 6)
-        while cursor < limit && isAsciiDigit(scalars[cursor]) {
+        while cursor < limit && isASCIIDigit(scalars[cursor]) {
             cursor += 1
         }
-        if cursor < length && isAsciiDigit(scalars[cursor]) {
+        if cursor < length && isASCIIDigit(scalars[cursor]) {
             return MatchOutcome(matched: false, pos: 0)
         }
         return MatchOutcome(matched: true, pos: cursor)
@@ -534,10 +534,10 @@ enum UrlMatcher {
         var cursor = begin + 1
         while cursor < length {
             let cp = scalars[cursor]
-            if isUrlChar(cp) != true {
+            if isURLChar(cp) != true {
                 break
             }
-            if cp == 0x2E && ((cursor + 1) == length || isUrlChar(scalars[cursor + 1]) != true) {
+            if cp == 0x2E && ((cursor + 1) == length || isURLChar(scalars[cursor + 1]) != true) {
                 break
             }
             cursor += 1
@@ -547,14 +547,14 @@ enum UrlMatcher {
 
     private static func tryCapture(
         _ outcome: MatchOutcome,
-        type: UrlSpanType,
+        type: URLSpanType,
         cursor: inout Int,
         result: inout CaptureResult
     ) -> Bool {
         if outcome.matched != true {
             return false
         }
-        result.matches.append(UrlSpan(type: type, begin: cursor, end: outcome.pos))
+        result.matches.append(URLSpan(type: type, begin: cursor, end: outcome.pos))
         result.nextPos = outcome.pos
         cursor = outcome.pos
         return true
@@ -562,7 +562,7 @@ enum UrlMatcher {
 
     private static func requireCapture(
         _ outcome: MatchOutcome,
-        type: UrlSpanType,
+        type: URLSpanType,
         cursor: inout Int,
         result: inout CaptureResult
     ) -> Bool {
@@ -570,13 +570,13 @@ enum UrlMatcher {
             result.nextPos = outcome.pos
             return false
         }
-        result.matches.append(UrlSpan(type: type, begin: cursor, end: outcome.pos))
+        result.matches.append(URLSpan(type: type, begin: cursor, end: outcome.pos))
         result.nextPos = outcome.pos
         cursor = outcome.pos
         return true
     }
 
-    private static func matchUrlWithScheme(
+    private static func matchURLWithScheme(
         scalars: [UInt32],
         properties: [CodePointProperties],
         begin: Int
@@ -593,7 +593,7 @@ enum UrlMatcher {
         }
         let userOutcome = matchUser(scalars: scalars, begin: cursor)
         if userOutcome.matched {
-            result.matches.append(UrlSpan(type: .urlUser, begin: cursor, end: userOutcome.pos))
+            result.matches.append(URLSpan(type: .urlUser, begin: cursor, end: userOutcome.pos))
             result.nextPos = userOutcome.pos
             cursor = userOutcome.pos
         }
@@ -605,13 +605,13 @@ enum UrlMatcher {
             hostMatched = true
         } else {
             maxNext = max(maxNext, result.nextPos)
-            let ipOutcome = matchIpAddr(scalars: scalars, begin: cursor)
-            if requireCapture(ipOutcome, type: .urlIp, cursor: &cursor, result: &result) {
+            let ipOutcome = matchIPAddr(scalars: scalars, begin: cursor)
+            if requireCapture(ipOutcome, type: .urlIP, cursor: &cursor, result: &result) {
                 hostMatched = true
             } else {
                 maxNext = max(maxNext, result.nextPos)
-                let macOutcome = matchMacAddr(scalars: scalars, begin: cursor)
-                if requireCapture(macOutcome, type: .urlMac, cursor: &cursor, result: &result) {
+                let macOutcome = matchMACAddr(scalars: scalars, begin: cursor)
+                if requireCapture(macOutcome, type: .urlMAC, cursor: &cursor, result: &result) {
                     hostMatched = true
                 } else {
                     maxNext = max(maxNext, result.nextPos)
@@ -625,20 +625,20 @@ enum UrlMatcher {
 
         let portOutcome = matchPort(scalars: scalars, begin: cursor)
         if portOutcome.matched {
-            result.matches.append(UrlSpan(type: .urlPort, begin: cursor, end: portOutcome.pos))
+            result.matches.append(URLSpan(type: .urlPort, begin: cursor, end: portOutcome.pos))
             result.nextPos = portOutcome.pos
             cursor = portOutcome.pos
         }
         let pathOutcome = matchPathQueryFragment(scalars: scalars, begin: cursor)
         if pathOutcome.matched {
-            result.matches.append(UrlSpan(type: .urlPathQueryFragment, begin: cursor, end: pathOutcome.pos))
+            result.matches.append(URLSpan(type: .urlPathQueryFragment, begin: cursor, end: pathOutcome.pos))
             result.nextPos = pathOutcome.pos
             cursor = pathOutcome.pos
         }
         return result
     }
 
-    private static func matchUrlWithoutScheme(
+    private static func matchURLWithoutScheme(
         scalars: [UInt32],
         properties: [CodePointProperties],
         begin: Int
@@ -647,7 +647,7 @@ enum UrlMatcher {
         var result = CaptureResult(matches: [], nextPos: 0)
         let userOutcome = matchUser(scalars: scalars, begin: cursor)
         if userOutcome.matched {
-            result.matches.append(UrlSpan(type: .urlUser, begin: cursor, end: userOutcome.pos))
+            result.matches.append(URLSpan(type: .urlUser, begin: cursor, end: userOutcome.pos))
             result.nextPos = userOutcome.pos
             cursor = userOutcome.pos
         }
@@ -668,17 +668,17 @@ enum UrlMatcher {
                     tldView.append(scalar)
                 }
             }
-            if isConfidentTld(String(tldView)) != true {
+            if isConfidentTLD(String(tldView)) != true {
                 result.matches.removeAll()
                 return result
             }
         } else {
             var maxNext = cursor
-            let ipOutcome = matchIpAddr(scalars: scalars, begin: cursor)
-            if requireCapture(ipOutcome, type: .urlIp, cursor: &cursor, result: &result) != true {
+            let ipOutcome = matchIPAddr(scalars: scalars, begin: cursor)
+            if requireCapture(ipOutcome, type: .urlIP, cursor: &cursor, result: &result) != true {
                 maxNext = max(maxNext, result.nextPos)
-                let macOutcome = matchMacAddr(scalars: scalars, begin: cursor)
-                if requireCapture(macOutcome, type: .urlMac, cursor: &cursor, result: &result) != true {
+                let macOutcome = matchMACAddr(scalars: scalars, begin: cursor)
+                if requireCapture(macOutcome, type: .urlMAC, cursor: &cursor, result: &result) != true {
                     maxNext = max(maxNext, result.nextPos)
                     result.nextPos = maxNext
                     return result
@@ -688,32 +688,32 @@ enum UrlMatcher {
 
         let portOutcome = matchPort(scalars: scalars, begin: cursor)
         if portOutcome.matched {
-            result.matches.append(UrlSpan(type: .urlPort, begin: cursor, end: portOutcome.pos))
+            result.matches.append(URLSpan(type: .urlPort, begin: cursor, end: portOutcome.pos))
             result.nextPos = portOutcome.pos
             cursor = portOutcome.pos
         }
         let pathOutcome = matchPathQueryFragment(scalars: scalars, begin: cursor)
         if pathOutcome.matched {
-            result.matches.append(UrlSpan(type: .urlPathQueryFragment, begin: cursor, end: pathOutcome.pos))
+            result.matches.append(URLSpan(type: .urlPathQueryFragment, begin: cursor, end: pathOutcome.pos))
             result.nextPos = pathOutcome.pos
             cursor = pathOutcome.pos
         }
         return result
     }
 
-    private static func matchUrl(
+    private static func matchURL(
         scalars: [UInt32],
         properties: [CodePointProperties],
         begin: Int
     ) -> CaptureResult {
-        var result = matchUrlWithScheme(
+        var result = matchURLWithScheme(
             scalars: scalars,
             properties: properties,
             begin: begin
         )
         let firstNextPos = result.nextPos
         if result.matches.isEmpty {
-            result = matchUrlWithoutScheme(
+            result = matchURLWithoutScheme(
                 scalars: scalars,
                 properties: properties,
                 begin: begin

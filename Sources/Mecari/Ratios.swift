@@ -64,7 +64,7 @@ extension Populator {
             let denominator = spans[index + 1]
             if isValidRatioPair(numerator: numerator, denominator: denominator) {
                 let merged = Span(
-                    beginWs: numerator.span.beginWs,
+                    beginWS: numerator.span.beginWS,
                     begin: numerator.span.begin,
                     end: denominator.span.end
                 )
@@ -104,7 +104,7 @@ extension Populator {
             return false
         }
 
-        if 0 < numerator.span.beginWs && Self.isRatioSeparator(scalars[numerator.span.beginWs - 1]) {
+        if 0 < numerator.span.beginWS && Self.isRatioSeparator(scalars[numerator.span.beginWS - 1]) {
             return false
         }
         let endPos = denominator.span.end

@@ -387,7 +387,7 @@ extension Populator {
                 continue
             }
             let merged = Span(
-                beginWs: first.span.beginWs,
+                beginWS: first.span.beginWS,
                 begin: first.span.begin,
                 end: second.span.end
             )
@@ -457,7 +457,7 @@ extension Populator {
                 continue
             }
             let merged = Span(
-                beginWs: first.span.beginWs,
+                beginWS: first.span.beginWS,
                 begin: first.span.begin,
                 end: third.span.end
             )
@@ -488,7 +488,7 @@ extension Populator {
                 && separator != 0x2F {
                 let eraBegin = first.span.begin - 1
                 let regnalSpan = Span(
-                    beginWs: text.findLastPrecedingSpace(before: eraBegin),
+                    beginWS: text.findLastPrecedingSpace(before: eraBegin),
                     begin: eraBegin,
                     end: third.span.end
                 )

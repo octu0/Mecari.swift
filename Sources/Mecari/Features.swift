@@ -225,21 +225,21 @@ struct FeatureExtractor: Sendable {
 
     func scoreAll(_ lattice: inout Lattice) {
         let global = analyzeGlobal(lattice)
-        for nodeId in 2..<lattice.nodes.count where lattice.nodes[nodeId].deleted != true {
+        for nodeID in 2..<lattice.nodes.count where lattice.nodes[nodeID].deleted != true {
             var accumulator = FeatureScoreAccumulator(indexer: indexer)
             populateFeatures(
                 in: lattice,
-                nodeId: nodeId,
+                nodeID: nodeID,
                 global: global,
                 into: &accumulator
             )
-            lattice.nodes[nodeId].score = accumulator.score
+            lattice.nodes[nodeID].score = accumulator.score
         }
     }
 
     @inline(__always)
-    func longestPrev(_ lattice: Lattice, of nodeId: Int) -> Int? {
-        let candidate = lattice.longestEnd[lattice.nodes[nodeId].begin]
+    func longestPrev(_ lattice: Lattice, of nodeID: Int) -> Int? {
+        let candidate = lattice.longestEnd[lattice.nodes[nodeID].begin]
         if candidate < 0 || candidate == lattice.bos {
             return nil
         }
@@ -247,16 +247,16 @@ struct FeatureExtractor: Sendable {
     }
 
     @inline(__always)
-    func longestNext(_ lattice: Lattice, of nodeId: Int) -> Int? {
-        let candidate = lattice.longestBegin[lattice.nodes[nodeId].end]
+    func longestNext(_ lattice: Lattice, of nodeID: Int) -> Int? {
+        let candidate = lattice.longestBegin[lattice.nodes[nodeID].end]
         if candidate < 0 || candidate == lattice.eos {
             return nil
         }
         return candidate
     }
 
-    func semioticTypeString(_ lattice: Lattice, nodeId: Int) -> String {
-        let node = lattice.nodes[nodeId]
+    func semioticTypeString(_ lattice: Lattice, nodeID: Int) -> String {
+        let node = lattice.nodes[nodeID]
         let type = SemioticType(rawValue: node.semioticType) ?? .none
         if 1 <= version
             && type == .integer
@@ -281,25 +281,25 @@ struct FeatureExtractor: Sendable {
         }
     }
 
-    func nodeIdentity(_ lattice: Lattice, nodeId: Int) -> ArraySlice<UInt8> {
-        if lattice.nodes[nodeId].hasSemioticType() {
-            return Self.utf8Slice(semioticTypeString(lattice, nodeId: nodeId))
+    func nodeIDentity(_ lattice: Lattice, nodeID: Int) -> ArraySlice<UInt8> {
+        if lattice.nodes[nodeID].hasSemioticType() {
+            return Self.utf8Slice(semioticTypeString(lattice, nodeID: nodeID))
         }
-        return lattice.surfaceBytes(of: nodeId)
+        return lattice.surfaceBytes(of: nodeID)
             + Self.utf8Slice("/")
-            + Self.utf8Slice(lattice.nodes[nodeId].concatenatedPron())
+            + Self.utf8Slice(lattice.nodes[nodeID].concatenatedPron())
     }
 
     @inline(__always)
     func populateFeatures<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         global: GlobalContext,
         into sink: inout Accumulator
     ) {
         let text = lattice.text
-        let node = lattice.nodes[nodeId]
-        let surface = lattice.surfaceBytes(of: nodeId)
+        let node = lattice.nodes[nodeID]
+        let surface = lattice.surfaceBytes(of: nodeID)
         let categories = text.categories
 
         sink.addNamed(1.0, name: "W", args: [surface])
@@ -348,66 +348,66 @@ struct FeatureExtractor: Sendable {
             }
         }
 
-        func contextIdentity(of targetId: Int) -> ArraySlice<UInt8> {
-            if 3 <= version && lattice.nodes[targetId].hasSemioticType() && lattice.nodes[targetId].parts.count != 1 {
-                return Self.utf8Slice(semioticTypeString(lattice, nodeId: targetId))
+        func contextIdentity(of targetID: Int) -> ArraySlice<UInt8> {
+            if 3 <= version && lattice.nodes[targetID].hasSemioticType() && lattice.nodes[targetID].parts.count != 1 {
+                return Self.utf8Slice(semioticTypeString(lattice, nodeID: targetID))
             }
-            return lattice.surfaceBytes(of: targetId)
+            return lattice.surfaceBytes(of: targetID)
         }
 
-        var leftIdentities: [ArraySlice<UInt8>] = [[], []]
+        var leftIDentities: [ArraySlice<UInt8>] = [[], []]
         var leftCategories: [ArraySlice<UInt8>] = [[], []]
-        var prevCursor = nodeId
+        var prevCursor = nodeID
         var leftSlot = 2
         while 0 < leftSlot {
             leftSlot -= 1
-            guard let prevId = longestPrev(lattice, of: prevCursor) else {
+            guard let prevID = longestPrev(lattice, of: prevCursor) else {
                 break
             }
-            prevCursor = prevId
-            leftIdentities[leftSlot] = contextIdentity(of: prevId)
-            leftCategories[leftSlot] = categories[lattice.nodes[prevId].begin..<lattice.nodes[prevId].end]
+            prevCursor = prevID
+            leftIDentities[leftSlot] = contextIdentity(of: prevID)
+            leftCategories[leftSlot] = categories[lattice.nodes[prevID].begin..<lattice.nodes[prevID].end]
         }
 
-        var rightIdentities: [ArraySlice<UInt8>] = [[], [], []]
+        var rightIDentities: [ArraySlice<UInt8>] = [[], [], []]
         var rightCategories: [ArraySlice<UInt8>] = [[], [], []]
-        var nextCursor = nodeId
+        var nextCursor = nodeID
         for rightSlot in 0..<3 {
-            guard let nextId = longestNext(lattice, of: nextCursor) else {
+            guard let nextID = longestNext(lattice, of: nextCursor) else {
                 break
             }
-            nextCursor = nextId
-            rightIdentities[rightSlot] = contextIdentity(of: nextId)
-            rightCategories[rightSlot] = categories[lattice.nodes[nextId].begin..<lattice.nodes[nextId].end]
+            nextCursor = nextID
+            rightIDentities[rightSlot] = contextIdentity(of: nextID)
+            rightCategories[rightSlot] = categories[lattice.nodes[nextID].begin..<lattice.nodes[nextID].end]
         }
 
         func emitContextWindow(focus: ArraySlice<UInt8>, into sink: inout Accumulator) {
-            if leftIdentities[1].isEmpty != true {
-                sink.addNamed(0.5, name: "W-1", args: [focus, leftIdentities[1]])
+            if leftIDentities[1].isEmpty != true {
+                sink.addNamed(0.5, name: "W-1", args: [focus, leftIDentities[1]])
                 sink.addNamed(0.5, name: "C-1", args: [focus, leftCategories[1]])
             }
-            if rightIdentities[0].isEmpty != true {
-                sink.addNamed(0.5, name: "W+1", args: [focus, rightIdentities[0]])
+            if rightIDentities[0].isEmpty != true {
+                sink.addNamed(0.5, name: "W+1", args: [focus, rightIDentities[0]])
                 sink.addNamed(0.5, name: "C+1", args: [focus, rightCategories[0]])
             }
-            if leftIdentities[0].isEmpty != true {
-                sink.addNamed(0.5, name: "W2-1", args: [focus, leftIdentities[0], leftIdentities[1]])
+            if leftIDentities[0].isEmpty != true {
+                sink.addNamed(0.5, name: "W2-1", args: [focus, leftIDentities[0], leftIDentities[1]])
             }
-            if rightIdentities[0 + 1].isEmpty != true {
-                sink.addNamed(0.5, name: "W2+1", args: [focus, rightIdentities[0 + 0], rightIdentities[0 + 1]])
+            if rightIDentities[0 + 1].isEmpty != true {
+                sink.addNamed(0.5, name: "W2+1", args: [focus, rightIDentities[0 + 0], rightIDentities[0 + 1]])
             }
-            if rightIdentities[0 + 2].isEmpty != true {
-                sink.addNamed(0.5, name: "W3+1", args: [focus, rightIdentities[0 + 0], rightIdentities[0 + 1], rightIdentities[0 + 2]])
+            if rightIDentities[0 + 2].isEmpty != true {
+                sink.addNamed(0.5, name: "W3+1", args: [focus, rightIDentities[0 + 0], rightIDentities[0 + 1], rightIDentities[0 + 2]])
             }
-            if leftIdentities[1].isEmpty != true && rightIdentities[0].isEmpty != true {
-                sink.addNamed(0.5, name: "W2+0", args: [focus, leftIdentities[1], rightIdentities[0]])
+            if leftIDentities[1].isEmpty != true && rightIDentities[0].isEmpty != true {
+                sink.addNamed(0.5, name: "W2+0", args: [focus, leftIDentities[1], rightIDentities[0]])
             }
         }
 
         let plusBytes = Self.utf8Slice("+")
         let sandhiTag = Self.utf8Slice("+S")
         if node.hasSemioticType() {
-            let semioticStr = semioticTypeString(lattice, nodeId: nodeId)
+            let semioticStr = semioticTypeString(lattice, nodeID: nodeID)
             let semioticBytes = Self.utf8Slice(semioticStr)
             emitContextWindow(focus: semioticBytes, into: &sink)
             emitContextWindow(focus: surface + plusBytes + semioticBytes, into: &sink)
@@ -425,9 +425,9 @@ struct FeatureExtractor: Sendable {
             }
             if pronBytes.isEmpty != true {
                 populateElectronicFeatures(
-                    identity: lattice.surface(of: nodeId) + "/" + pronConcat,
+                    identity: lattice.surface(of: nodeID) + "/" + pronConcat,
                     in: lattice,
-                    nodeId: nodeId,
+                    nodeID: nodeID,
                     into: &sink
                 )
             }
@@ -435,13 +435,13 @@ struct FeatureExtractor: Sendable {
             populateElectronicFeatures(
                 identity: semioticStr,
                 in: lattice,
-                nodeId: nodeId,
+                nodeID: nodeID,
                 into: &sink
             )
             if 1 <= version {
                 populateSalientContext(
                     in: lattice,
-                    nodeId: nodeId,
+                    nodeID: nodeID,
                     global: global,
                     identity: semioticBytes,
                     into: &sink
@@ -452,29 +452,29 @@ struct FeatureExtractor: Sendable {
             emitContextWindow(focus: focus, into: &sink)
             if pronBytes.isEmpty != true {
                 populateElectronicFeatures(
-                    identity: lattice.surface(of: nodeId) + "/" + pronConcat,
+                    identity: lattice.surface(of: nodeID) + "/" + pronConcat,
                     in: lattice,
-                    nodeId: nodeId,
+                    nodeID: nodeID,
                     into: &sink
                 )
             }
         }
 
-        populateCounterSandhi(in: lattice, nodeId: nodeId, into: &sink)
-        populateContextSemiotic(in: lattice, nodeId: nodeId, into: &sink)
-        populateLseqAswd(in: lattice, nodeId: nodeId, into: &sink)
-        populateContextLetters(in: lattice, nodeId: nodeId, letters: global.letters, into: &sink)
-        populateDash(in: lattice, nodeId: nodeId, global: global, into: &sink)
+        populateCounterSandhi(in: lattice, nodeID: nodeID, into: &sink)
+        populateContextSemiotic(in: lattice, nodeID: nodeID, into: &sink)
+        populateLSEQASWD(in: lattice, nodeID: nodeID, into: &sink)
+        populateContextLetters(in: lattice, nodeID: nodeID, letters: global.letters, into: &sink)
+        populateDash(in: lattice, nodeID: nodeID, global: global, into: &sink)
     }
 
     private func populateSalientContext<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         global: GlobalContext,
         identity: ArraySlice<UInt8>,
         into sink: inout Accumulator
     ) {
-        let index = lattice.text.skipWhitespaces(from: lattice.nodes[nodeId].begin)
+        let index = lattice.text.skipWhitespaces(from: lattice.nodes[nodeID].begin)
         let colon = Self.utf8Slice(":")
         for token in global.salient.substrings {
             if let dist = token.precedingDistance(from: index), dist <= 32 {
@@ -488,12 +488,12 @@ struct FeatureExtractor: Sendable {
 
     private func populateDash<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         global: GlobalContext,
         into sink: inout Accumulator
     ) {
-        let node = lattice.nodes[nodeId]
-        let surface = lattice.surface(of: nodeId)
+        let node = lattice.nodes[nodeID]
+        let surface = lattice.surface(of: nodeID)
         if (surface != "-" && surface != "・") || node.begin == 0 || node.end == lattice.size() {
             return
         }
@@ -503,7 +503,7 @@ struct FeatureExtractor: Sendable {
             let dashIdentity = Self.utf8Slice(surface + "/" + node.concatenatedPron())
             populateSalientContext(
                 in: lattice,
-                nodeId: nodeId,
+                nodeID: nodeID,
                 global: global,
                 identity: dashIdentity,
                 into: &sink
@@ -523,58 +523,58 @@ struct FeatureExtractor: Sendable {
 
     private func populateContextSemiotic<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         into sink: inout Accumulator
     ) {
-        let node = lattice.nodes[nodeId]
+        let node = lattice.nodes[nodeID]
         var leftShortest = -1
         var leftLongest = -1
-        for leftId in lattice.prevNodes(of: nodeId) where lattice.nodes[leftId].hasSemioticType() {
+        for leftID in lattice.prevNodes(of: nodeID) where lattice.nodes[leftID].hasSemioticType() {
             if leftShortest < 0 {
-                leftShortest = leftId
-                leftLongest = leftId
+                leftShortest = leftID
+                leftLongest = leftID
                 continue
             }
-            if lattice.nodes[leftShortest].begin < lattice.nodes[leftId].begin {
-                leftShortest = leftId
+            if lattice.nodes[leftShortest].begin < lattice.nodes[leftID].begin {
+                leftShortest = leftID
                 continue
             }
-            if lattice.nodes[leftId].begin < lattice.nodes[leftLongest].begin {
-                leftLongest = leftId
+            if lattice.nodes[leftID].begin < lattice.nodes[leftLongest].begin {
+                leftLongest = leftID
             }
         }
 
         var rightShortest = -1
         var rightLongest = -1
-        for rightId in lattice.beginNodes[node.end]
-        where lattice.hasEdge(from: nodeId, to: rightId) && lattice.nodes[rightId].hasSemioticType() {
+        for rightID in lattice.beginNodes[node.end]
+        where lattice.hasEdge(from: nodeID, to: rightID) && lattice.nodes[rightID].hasSemioticType() {
             if rightShortest < 0 {
-                rightShortest = rightId
-                rightLongest = rightId
+                rightShortest = rightID
+                rightLongest = rightID
                 continue
             }
-            if lattice.nodes[rightId].end < lattice.nodes[rightShortest].end {
-                rightShortest = rightId
+            if lattice.nodes[rightID].end < lattice.nodes[rightShortest].end {
+                rightShortest = rightID
                 continue
             }
-            if lattice.nodes[rightLongest].end < lattice.nodes[rightId].end {
-                rightLongest = rightId
+            if lattice.nodes[rightLongest].end < lattice.nodes[rightID].end {
+                rightLongest = rightID
             }
         }
 
         if leftShortest < 0 && rightShortest < 0 {
             return
         }
-        let identity = nodeIdentity(lattice, nodeId: nodeId)
+        let identity = nodeIDentity(lattice, nodeID: nodeID)
         if 0 <= leftShortest {
-            sink.addRaw(1.0, parts: [identity, Self.utf8Slice(":LS_MIN:"), Self.utf8Slice(semioticTypeString(lattice, nodeId: leftShortest))])
-            sink.addRaw(0.5, parts: [identity, Self.utf8Slice(":LS_MAX:"), Self.utf8Slice(semioticTypeString(lattice, nodeId: leftLongest))])
+            sink.addRaw(1.0, parts: [identity, Self.utf8Slice(":LS_MIN:"), Self.utf8Slice(semioticTypeString(lattice, nodeID: leftShortest))])
+            sink.addRaw(0.5, parts: [identity, Self.utf8Slice(":LS_MAX:"), Self.utf8Slice(semioticTypeString(lattice, nodeID: leftLongest))])
             sink.addRaw(1.0, parts: [identity, Self.utf8Slice(":LS_MIN-1:"), codePointsBefore(lattice, begin: lattice.nodes[leftShortest].begin)])
             sink.addRaw(0.5, parts: [identity, Self.utf8Slice(":LS_MAX-1:"), codePointsBefore(lattice, begin: lattice.nodes[leftLongest].begin)])
         }
         if 0 <= rightShortest {
-            sink.addRaw(1.0, parts: [identity, Self.utf8Slice(":RS_MIN:"), Self.utf8Slice(semioticTypeString(lattice, nodeId: rightShortest))])
-            sink.addRaw(0.5, parts: [identity, Self.utf8Slice(":RS_MAX:"), Self.utf8Slice(semioticTypeString(lattice, nodeId: rightLongest))])
+            sink.addRaw(1.0, parts: [identity, Self.utf8Slice(":RS_MIN:"), Self.utf8Slice(semioticTypeString(lattice, nodeID: rightShortest))])
+            sink.addRaw(0.5, parts: [identity, Self.utf8Slice(":RS_MAX:"), Self.utf8Slice(semioticTypeString(lattice, nodeID: rightLongest))])
             sink.addRaw(1.0, parts: [identity, Self.utf8Slice(":RS_MIN+1:"), codePointsAfter(lattice, end: lattice.nodes[rightShortest].end)])
             sink.addRaw(0.5, parts: [identity, Self.utf8Slice(":RS_MAX+1:"), codePointsAfter(lattice, end: lattice.nodes[rightLongest].end)])
         }
@@ -582,11 +582,11 @@ struct FeatureExtractor: Sendable {
 
     private func populateCounterSandhi<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         into sink: inout Accumulator
     ) {
-        let node = lattice.nodes[nodeId]
-        let surface = lattice.surfaceBytes(of: nodeId)
+        let node = lattice.nodes[nodeID]
+        let surface = lattice.surfaceBytes(of: nodeID)
         let before = codePointsBefore(lattice, begin: node.begin)
         let after = codePointsAfter(lattice, end: node.end)
         let plus = Self.utf8Slice("+")
@@ -614,10 +614,10 @@ struct FeatureExtractor: Sendable {
         }
 
         var earliestNum = -1
-        for leftId in lattice.prevNodes(of: nodeId)
-        where lattice.nodes[leftId].semioticType == SemioticType.integer.rawValue {
-            if earliestNum < 0 || lattice.nodes[leftId].begin < lattice.nodes[earliestNum].begin {
-                earliestNum = leftId
+        for leftID in lattice.prevNodes(of: nodeID)
+        where lattice.nodes[leftID].semioticType == SemioticType.integer.rawValue {
+            if earliestNum < 0 || lattice.nodes[leftID].begin < lattice.nodes[earliestNum].begin {
+                earliestNum = leftID
             }
         }
         if earliestNum < 0 {
@@ -637,26 +637,26 @@ struct FeatureExtractor: Sendable {
     private func populateElectronicFeatures<Accumulator: FeatureAccumulating>(
         identity: String,
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         into sink: inout Accumulator
     ) {
         let urlTypes = lattice.text.urlTypes
         if urlTypes.isEmpty {
             return
         }
-        let pos = lattice.text.skipWhitespaces(from: lattice.nodes[nodeId].begin)
+        let pos = lattice.text.skipWhitespaces(from: lattice.nodes[nodeID].begin)
         let type = urlTypes[pos]
         if type != .none {
             sink.addNamed(0.5, name: identity, args: [Self.utf8Slice(type.featureName())])
         }
     }
 
-    private func populateLseqAswd<Accumulator: FeatureAccumulating>(
+    private func populateLSEQASWD<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         into sink: inout Accumulator
     ) {
-        let node = lattice.nodes[nodeId]
+        let node = lattice.nodes[nodeID]
         if node.attributes.isDisjoint(with: [.aswd, .lseq]) {
             return
         }
@@ -666,11 +666,11 @@ struct FeatureExtractor: Sendable {
         populateElectronicFeatures(
             identity: tagString,
             in: lattice,
-            nodeId: nodeId,
+            nodeID: nodeID,
             into: &sink
         )
 
-        let surface = Array(lattice.surfaceBytes(of: nodeId))
+        let surface = Array(lattice.surfaceBytes(of: nodeID))
         var vowels = 0
         var consonants = 0
         var maxConsonants = 0
@@ -686,7 +686,7 @@ struct FeatureExtractor: Sendable {
                 runVowels = 0
                 continue
             }
-            if Populator.isAsciiVowel(byte) {
+            if Populator.isASCIIVowel(byte) {
                 vowels += 1
                 runVowels += 1
                 maxConsonants = max(runConsonants, maxConsonants)
@@ -753,7 +753,7 @@ struct FeatureExtractor: Sendable {
 
     private func populateContextLetters<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
-        nodeId: Int,
+        nodeID: Int,
         letters: CodePointDistances,
         into sink: inout Accumulator
     ) {
@@ -761,7 +761,7 @@ struct FeatureExtractor: Sendable {
             return
         }
         let window = 20
-        let node = lattice.nodes[nodeId]
+        let node = lattice.nodes[nodeID]
         let precedingDist: Int? = if 0 < node.begin, let dist = letters.left[node.begin - 1], (dist + 1) <= window {
             dist + 1
         } else {
@@ -777,7 +777,7 @@ struct FeatureExtractor: Sendable {
         }
 
         let text = lattice.text
-        let identity = nodeIdentity(lattice, nodeId: nodeId)
+        let identity = nodeIDentity(lattice, nodeID: nodeID)
         let firstCat = text.categories[node.surfaceBegin]
         let includeAdjacentLetter = node.hasSemioticType()
             || CharCategory.isPunctuation(firstCat)

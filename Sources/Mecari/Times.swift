@@ -1,7 +1,7 @@
 // Ported from google/mecari (Apache License 2.0).
 
 /// Parsed UTC/GMT offset attached to a time-zone prefix match.
-struct UtcOffsetMatch: Equatable, Sendable {
+struct UTCOffsetMatch: Equatable, Sendable {
     var isPositive: Bool
     var hours: Int
     var minutes: Int?
@@ -11,7 +11,7 @@ struct UtcOffsetMatch: Equatable, Sendable {
 struct TimeZoneMatch: Equatable, Sendable {
     var symbol: String
     var entryIndex: Int
-    var utcOffset: UtcOffsetMatch?
+    var utcOffset: UTCOffsetMatch?
     var endByteOffset: Int
 }
 
@@ -52,18 +52,18 @@ struct TimeZoneData: Sendable {
     }
 
     @inline(__always)
-    private static func isAsciiWhitespace(_ byte: UInt8) -> Bool {
+    private static func isASCIIWhitespace(_ byte: UInt8) -> Bool {
         byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0B || byte == 0x0C || byte == 0x0D
     }
 
     @inline(__always)
-    private static func isAsciiDigit(_ byte: UInt8) -> Bool {
+    private static func isASCIIDigit(_ byte: UInt8) -> Bool {
         0x30 <= byte && byte <= 0x39
     }
 
     @inline(__always)
-    private static func isAsciiAlnum(_ byte: UInt8) -> Bool {
-        isAsciiDigit(byte)
+    private static func isASCIIAlnum(_ byte: UInt8) -> Bool {
+        isASCIIDigit(byte)
             || (0x41 <= byte && byte <= 0x5A)
             || (0x61 <= byte && byte <= 0x7A)
     }
@@ -77,12 +77,12 @@ struct TimeZoneData: Sendable {
             trie.commonPrefixSearch(UnsafeRawBufferPointer(rebasing: rawBuffer[startByte...]))
         }
         var bestLength = 0
-        var bestId = 0
+        var bestID = 0
         for item in matches where bestLength < item.length {
             bestLength = item.length
-            bestId = item.id
+            bestID = item.id
         }
-        if bestLength == 0 || entries.count <= bestId {
+        if bestLength == 0 || entries.count <= bestID {
             return nil
         }
 
@@ -93,24 +93,24 @@ struct TimeZoneData: Sendable {
         )
         var match = TimeZoneMatch(
             symbol: symbol,
-            entryIndex: bestId,
+            entryIndex: bestID,
             utcOffset: nil,
             endByteOffset: symbolEnd
         )
 
         var cursor = symbolEnd
-        while cursor < utf8.count && Self.isAsciiWhitespace(utf8[cursor]) {
+        while cursor < utf8.count && Self.isASCIIWhitespace(utf8[cursor]) {
             cursor += 1
         }
         if cursor == utf8.count {
             return match
         }
-        if Self.isAsciiAlnum(utf8[cursor]) {
+        if Self.isASCIIAlnum(utf8[cursor]) {
             return nil
         }
 
         if symbol == "UTC" || symbol == "GMT" {
-            if let (offset, afterOffset) = Self.matchUtcOffset(in: utf8, from: cursor) {
+            if let (offset, afterOffset) = Self.matchUTCOffset(in: utf8, from: cursor) {
                 cursor = afterOffset
                 match.endByteOffset = cursor
                 match.utcOffset = offset
@@ -122,13 +122,13 @@ struct TimeZoneData: Sendable {
 
         if (cursor + 2) <= utf8.count && utf8[cursor + 0] == 0x2E && utf8[cursor + 1] == 0x5A {
             let afterZ = cursor + 2
-            if afterZ == utf8.count || Self.isAsciiAlnum(utf8[afterZ]) != true {
+            if afterZ == utf8.count || Self.isASCIIAlnum(utf8[afterZ]) != true {
                 match.endByteOffset = afterZ
             }
         } else {
             if utf8[cursor] == 0x5A {
                 let afterZ = cursor + 1
-                if afterZ == utf8.count || Self.isAsciiAlnum(utf8[afterZ]) != true {
+                if afterZ == utf8.count || Self.isASCIIAlnum(utf8[afterZ]) != true {
                     match.endByteOffset = afterZ
                 }
             }
@@ -136,7 +136,7 @@ struct TimeZoneData: Sendable {
         return match
     }
 
-    private static func matchUtcOffset(in utf8: [UInt8], from start: Int) -> (UtcOffsetMatch, Int)? {
+    private static func matchUTCOffset(in utf8: [UInt8], from start: Int) -> (UTCOffsetMatch, Int)? {
         if utf8.count <= (start + 1) {
             return nil
         }
@@ -146,12 +146,12 @@ struct TimeZoneData: Sendable {
         }
         let isPositive = signByte == 0x2B
         var cursor = start + 1
-        if isAsciiDigit(utf8[cursor]) != true {
+        if isASCIIDigit(utf8[cursor]) != true {
             return nil
         }
 
         let hours: Int
-        if (cursor + 1) < utf8.count && isAsciiDigit(utf8[cursor + 1]) {
+        if (cursor + 1) < utf8.count && isASCIIDigit(utf8[cursor + 1]) {
             hours = (Int(utf8[cursor + 0] - 0x30) * 10) + Int(utf8[cursor + 1] - 0x30)
             if 14 < hours {
                 return nil
@@ -161,7 +161,7 @@ struct TimeZoneData: Sendable {
             hours = Int(utf8[cursor] - 0x30)
             cursor += 1
         }
-        if cursor < utf8.count && isAsciiDigit(utf8[cursor]) {
+        if cursor < utf8.count && isASCIIDigit(utf8[cursor]) {
             return nil
         }
 
@@ -184,11 +184,11 @@ struct TimeZoneData: Sendable {
                 }
             }
         }
-        if cursor < utf8.count && isAsciiDigit(utf8[cursor]) {
+        if cursor < utf8.count && isASCIIDigit(utf8[cursor]) {
             return nil
         }
         return (
-            UtcOffsetMatch(
+            UTCOffsetMatch(
                 isPositive: isPositive,
                 hours: hours,
                 minutes: minutes
@@ -287,7 +287,7 @@ enum TimeVerbalization {
         return result
     }
 
-    static func verbalizeUtcOffset(_ offset: UtcOffsetMatch, outputType: MecariOutputType) -> [VerbalPart] {
+    static func verbalizeUTCOffset(_ offset: UTCOffsetMatch, outputType: MecariOutputType) -> [VerbalPart] {
         let signPart = if offset.isPositive { plusPron } else { minusPron }
         var result: [VerbalPart] = [signPart]
         if let mins = offset.minutes, mins != 0 {
@@ -425,7 +425,7 @@ extension Populator {
             }
 
             var mergedSpan = Span(
-                beginWs: hoursSpan.span.beginWs,
+                beginWS: hoursSpan.span.beginWS,
                 begin: hoursSpan.span.begin,
                 end: minutesSpan.span.end
             )
@@ -451,8 +451,8 @@ extension Populator {
                 }
             }
 
-            let amPrefix = findLatinPeriodPrefix(before: hoursSpan.span.beginWs, variants: Self.amVariants)
-            let pmPrefix = findLatinPeriodPrefix(before: hoursSpan.span.beginWs, variants: Self.pmVariants)
+            let amPrefix = findLatinPeriodPrefix(before: hoursSpan.span.beginWS, variants: Self.amVariants)
+            let pmPrefix = findLatinPeriodPrefix(before: hoursSpan.span.beginWS, variants: Self.pmVariants)
             let amSuffix = findLatinPeriodSuffix(from: minutesSpan.span.end, variants: Self.amVariants)
             let pmSuffix = findLatinPeriodSuffix(from: minutesSpan.span.end, variants: Self.pmVariants)
 
@@ -460,12 +460,12 @@ extension Populator {
             case amPrefix != nil:
                 if let start = amPrefix {
                     mergedSpan.begin = start
-                    mergedSpan.beginWs = text.findLastPrecedingSpace(before: start)
+                    mergedSpan.beginWS = text.findLastPrecedingSpace(before: start)
                 }
             case pmPrefix != nil:
                 if let start = pmPrefix {
                     mergedSpan.begin = start
-                    mergedSpan.beginWs = text.findLastPrecedingSpace(before: start)
+                    mergedSpan.beginWS = text.findLastPrecedingSpace(before: start)
                 }
             case amSuffix != nil:
                 if let endPos = amSuffix {
@@ -479,35 +479,35 @@ extension Populator {
                 break
             }
 
-            let hasAmPmAffix = amPrefix != nil || pmPrefix != nil || amSuffix != nil || pmSuffix != nil
+            let hasAMPMAffix = amPrefix != nil || pmPrefix != nil || amSuffix != nil || pmSuffix != nil
 
             var tzMatch: TimeZoneMatch? = nil
-            if hasAmPmAffix != true, let tzData = timeZoneData, mergedSpan.end != total {
+            if hasAMPMAffix != true, let tzData = timeZoneData, mergedSpan.end != total {
                 var byteStart = text.offsets[mergedSpan.end]
                 while byteStart < text.utf8.count {
                     let b = text.utf8[byteStart]
-                    let isAsciiWs = b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D
-                    if isAsciiWs != true {
+                    let isASCIIWhitespace = b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0B || b == 0x0C || b == 0x0D
+                    if isASCIIWhitespace != true {
                         break
                     }
                     byteStart += 1
                 }
-                if let matchedTz = tzData.matchPrefix(in: text.utf8, from: byteStart) {
-                    tzMatch = matchedTz
-                    mergedSpan.end = text.codePointIndex(forUTF8Offset: matchedTz.endByteOffset)
+                if let matchedTZ = tzData.matchPrefix(in: text.utf8, from: byteStart) {
+                    tzMatch = matchedTZ
+                    mergedSpan.end = text.codePointIndex(forUTF8Offset: matchedTZ.endByteOffset)
                 }
             }
 
-            if hasAmPmAffix != true {
+            if hasAMPMAffix != true {
                 var parts: [VerbalPart] = []
-                var hasTzVerbalization = false
-                if let matchedTz = tzMatch, let tzData = timeZoneData {
-                    let tzParts = tzData.entries[matchedTz.entryIndex]
-                    hasTzVerbalization = tzParts.isEmpty != true
+                var hasTZVerbalization = false
+                if let matchedTZ = tzMatch, let tzData = timeZoneData {
+                    let tzParts = tzData.entries[matchedTZ.entryIndex]
+                    hasTZVerbalization = tzParts.isEmpty != true
                     parts.append(contentsOf: tzParts)
-                    if let utcOffset = matchedTz.utcOffset {
+                    if let utcOffset = matchedTZ.utcOffset {
                         parts.append(
-                            contentsOf: TimeVerbalization.verbalizeUtcOffset(
+                            contentsOf: TimeVerbalization.verbalizeUTCOffset(
                                 utcOffset,
                                 outputType: outputType
                             )
@@ -521,16 +521,16 @@ extension Populator {
                     outputType: outputType
                 ) {
                     parts.append(contentsOf: clockParts)
-                    if let matchedTz = tzMatch, hasTzVerbalization != true {
+                    if let matchedTZ = tzMatch, hasTZVerbalization != true {
                         parts.append(
-                            contentsOf: BasePrefixedDigitsVerbalization.verbalizeAsciiLetters(matchedTz.symbol)
+                            contentsOf: BasePrefixedDigitsVerbalization.verbalizeASCIILetters(matchedTZ.symbol)
                         )
                     }
                     addOrUpdateSemiotic(.timeOfDay24, span: mergedSpan, parts: parts)
                 }
             }
 
-            if precededByJapanesePeriod(before: hoursSpan.span.beginWs) != true && tzMatch == nil {
+            if precededByJapanesePeriod(before: hoursSpan.span.beginWS) != true && tzMatch == nil {
                 let isExplicitPM = pmPrefix != nil || pmSuffix != nil
                 let hoursFor12 = if isExplicitPM && hours < 12 { hours + 12 } else { hours }
                 if let parts12 = TimeVerbalization.verbalize12HourClock(
