@@ -1,0 +1,47 @@
+import Testing
+@testable import Mecari
+
+@Suite
+struct LexiconTests {
+    // Protects pronunciation codebook decoding (silence/empty markers, hiragana blocks, accents, spellings, and empty fallback) and MARISA prefix search.
+    @Test
+    func decodesCodebookAccentsSpellingsAndPrefixMatches() throws {
+        let tokyoEntry: [PronPart] = [
+            PronPart(pron: "とー", accents: [0], spelling: "東"),
+            PronPart(pron: "きょー", accents: [1], spelling: "京")
+        ]
+        let haEntries: [[PronPart]] = [
+            [PronPart(pron: "は", accents: [1], spelling: "")],
+            [PronPart(pron: "わ", accents: [0], spelling: "")]
+        ]
+        let commaEntries: [[PronPart]] = [
+            [PronPart.plain("sil-s")],
+            [PronPart.plain(SpecialPron.empty)]
+        ]
+
+        let words: [(String, [[PronPart]])] = [
+            ("、", commaEntries),
+            ("は", haEntries),
+            ("東京", [tokyoEntry]),
+            ("東京都", [[PronPart.plain("とーきょーと")]])
+        ]
+
+        let fb = try TestBinaryBuilders.encodeLexiconFlatBuffer(words)
+        try fb.withUnsafeBytes { raw in
+            let lexicon = try Lexicon(table: FlatTable.root(of: raw))
+            let tokyoId = try #require(lexicon.lookup("東京"))
+            #expect(lexicon.entries(for: tokyoId) == [tokyoEntry])
+
+            let haId = try #require(lexicon.lookup("は"))
+            #expect(lexicon.entries(for: haId) == haEntries)
+
+            let commaId = try #require(lexicon.lookup("、"))
+            #expect(lexicon.entries(for: commaId) == commaEntries)
+
+            let query = Array("東京都庁".utf8)
+            let matches = query.withUnsafeBytes { lexicon.prefixSearch($0) }
+            #expect(matches.map(\.length) == [6, 9])
+        }
+        #expect(Lexicon.decodeEntries([]) == [[PronPart.plain(SpecialPron.unknown)]])
+    }
+}

@@ -1,0 +1,238 @@
+/// Argument parsing failures surfaced by `mecari-cli`.
+enum CLIArgumentError: Error, Equatable, Sendable {
+    case missingSubcommand
+    case unknownSubcommand(String)
+    case unknownOption(String)
+    case missingOptionValue(String)
+    case invalidModelKind(String)
+    case invalidOutputFormat(String)
+    case missingRequiredOption(String)
+}
+
+/// Parsed command invocation for `mecari-cli`.
+enum CLICommand: Equatable, Sendable {
+    case help
+    case download(tag: String, kinds: [MecariModelKind], outputPath: String)
+    case analyze(modelPath: String, format: AnalyzeOutputFormat, inputs: [String])
+    case transliterate(modelPath: String, words: [String])
+    case dumpLattice(modelPath: String, inputs: [String])
+}
+
+/// Hand-written deterministic parser for `mecari-cli` subcommands and flags.
+enum CLIArguments {
+    static func parse(_ arguments: [String]) throws -> CLICommand {
+        guard let head = arguments.first else {
+            throw CLIArgumentError.missingSubcommand
+        }
+        let tail = Array(arguments.dropFirst())
+        switch head {
+        case "help", "--help", "-h":
+            return .help
+        case "download":
+            return try parseDownload(tail)
+        case "analyze":
+            return try parseAnalyze(tail)
+        case "transliterate":
+            return try parseTransliterate(tail)
+        case "dump-lattice":
+            return try parseDumpLattice(tail)
+        default:
+            throw CLIArgumentError.unknownSubcommand(head)
+        }
+    }
+
+    private static func nextValue(in args: [String], after index: inout Int, option: String) throws -> String {
+        let valueIndex = index + 1
+        guard valueIndex < args.count else {
+            throw CLIArgumentError.missingOptionValue(option)
+        }
+        index = valueIndex
+        return args[valueIndex]
+    }
+
+    private static func parseDownload(_ args: [String]) throws -> CLICommand {
+        var tag = ModelDownloader.defaultReleaseTag
+        var outputPath = "Models"
+        var selectedKinds: [MecariModelKind] = []
+        var selectAll = false
+        var selectPhase1 = false
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            switch arg {
+            case "--help", "-h":
+                return .help
+            case "--tag", "-t":
+                tag = try nextValue(in: args, after: &index, option: arg)
+            case "--output", "-o":
+                outputPath = try nextValue(in: args, after: &index, option: arg)
+            case "--all":
+                selectAll = true
+            case "--phase1":
+                selectPhase1 = true
+            case "--model", "-m":
+                let rawModel = try nextValue(in: args, after: &index, option: arg)
+                if rawModel == "all" {
+                    selectAll = true
+                } else {
+                    guard let kind = MecariModelKind.parseOption(rawModel) else {
+                        throw CLIArgumentError.invalidModelKind(rawModel)
+                    }
+                    if selectedKinds.contains(kind) != true {
+                        selectedKinds.append(kind)
+                    }
+                }
+            default:
+                throw CLIArgumentError.unknownOption(arg)
+            }
+            index += 1
+        }
+
+        let resolvedKinds: [MecariModelKind] = switch true {
+        case selectAll:
+            MecariModelKind.allCases
+        case selectedKinds.isEmpty != true:
+            selectedKinds
+        case selectPhase1:
+            MecariModelKind.phase1Supported
+        default:
+            MecariModelKind.phase1Supported
+        }
+
+        return .download(
+            tag: tag,
+            kinds: resolvedKinds,
+            outputPath: outputPath
+        )
+    }
+
+    private static func parseAnalyze(_ args: [String]) throws -> CLICommand {
+        var modelPath: String? = nil
+        var format: AnalyzeOutputFormat = .reading
+        var inputs: [String] = []
+        var parsingOptions = true
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if parsingOptions && arg == "--" {
+                parsingOptions = false
+                index += 1
+                continue
+            }
+            if parsingOptions && arg.hasPrefix("-") {
+                switch arg {
+                case "--help", "-h":
+                    return .help
+                case "--model", "-m":
+                    modelPath = try nextValue(in: args, after: &index, option: arg)
+                case "--format", "-f":
+                    let rawFormat = try nextValue(in: args, after: &index, option: arg)
+                    guard let parsed = AnalyzeOutputFormat(rawValue: rawFormat) else {
+                        throw CLIArgumentError.invalidOutputFormat(rawFormat)
+                    }
+                    format = parsed
+                default:
+                    throw CLIArgumentError.unknownOption(arg)
+                }
+            } else {
+                inputs.append(arg)
+            }
+            index += 1
+        }
+
+        guard let resolvedModel = modelPath, resolvedModel.isEmpty != true else {
+            throw CLIArgumentError.missingRequiredOption("--model")
+        }
+        return .analyze(
+            modelPath: resolvedModel,
+            format: format,
+            inputs: inputs
+        )
+    }
+
+    private static func parseTransliterate(_ args: [String]) throws -> CLICommand {
+        var modelPath: String? = nil
+        var words: [String] = []
+        var parsingOptions = true
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if parsingOptions && arg == "--" {
+                parsingOptions = false
+                index += 1
+                continue
+            }
+            if parsingOptions && arg.hasPrefix("-") {
+                switch arg {
+                case "--help", "-h":
+                    return .help
+                case "--model", "-m":
+                    modelPath = try nextValue(in: args, after: &index, option: arg)
+                default:
+                    throw CLIArgumentError.unknownOption(arg)
+                }
+            } else {
+                words.append(arg)
+            }
+            index += 1
+        }
+
+        guard let resolvedModel = modelPath, resolvedModel.isEmpty != true else {
+            throw CLIArgumentError.missingRequiredOption("--model")
+        }
+        return .transliterate(
+            modelPath: resolvedModel,
+            words: words
+        )
+    }
+
+    private static func parseDumpLattice(_ args: [String]) throws -> CLICommand {
+        var modelPath: String? = nil
+        var inputs: [String] = []
+        var parsingOptions = true
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if parsingOptions && arg == "--" {
+                parsingOptions = false
+                index += 1
+                continue
+            }
+            if parsingOptions && arg.hasPrefix("-") {
+                switch arg {
+                case "--help", "-h":
+                    return .help
+                case "--model", "-m":
+                    modelPath = try nextValue(in: args, after: &index, option: arg)
+                default:
+                    throw CLIArgumentError.unknownOption(arg)
+                }
+            } else {
+                inputs.append(arg)
+            }
+            index += 1
+        }
+
+        guard let resolvedModel = modelPath, resolvedModel.isEmpty != true else {
+            throw CLIArgumentError.missingRequiredOption("--model")
+        }
+        return .dumpLattice(
+            modelPath: resolvedModel,
+            inputs: inputs
+        )
+    }
+
+    static func usageText() -> String {
+        """
+        USAGE:
+          mecari-cli download [--tag <tag>] [--model <prons|readings|tenji|foreign-to-kana|all>] [--all] [--output <dir>]
+          mecari-cli analyze --model <path/to/model.bin> [--format <reading|katakana|mcorpus|tsv>] [text...]
+          mecari-cli transliterate --model <path/to/mecari_foreign_to_kana.bin> [word...]
+          mecari-cli dump-lattice --model <path/to/model.bin> [text...]
+        """
+    }
+}
