@@ -43,5 +43,7 @@ struct LexiconTests {
             #expect(matches.map(\.length) == [6, 9])
         }
         #expect(Lexicon.decodeEntries([]) == [[PronPart.plain(SpecialPron.unknown)]])
+        let unorderedPart = PronPart(pron: "はし", accents: [2, 0, 2, 35, 1], spelling: "橋")
+        #expect(unorderedPart.sortedUniqueLexicalAccents() == [0, 1, 2])
     }
 }

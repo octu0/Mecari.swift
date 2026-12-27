@@ -3,12 +3,21 @@ import Testing
 
 @Suite
 struct CLIArgumentsTests {
-    // Verifies default download arguments (tag `models-20261226`, Phase 1 model subset, `Models` directory) and explicit flag overrides.
+    // Verifies default download arguments (tag `models-20261226`, all 7 supported models, `Models` directory), `--phase1`, and explicit flag overrides.
     @Test
     func parsesDownloadSubcommandDefaultsAndSelections() throws {
         let defaults = try CLIArguments.parse(["download"])
         #expect(
             defaults == .download(
+                tag: "models-20261226",
+                kinds: MecariModelKind.allCases,
+                outputPath: "Models"
+            )
+        )
+
+        let phase1 = try CLIArguments.parse(["download", "--phase1"])
+        #expect(
+            phase1 == .download(
                 tag: "models-20261226",
                 kinds: [.prons, .readings, .tenji, .foreignToKana],
                 outputPath: "Models"
@@ -78,6 +87,34 @@ struct CLIArgumentsTests {
             dumpCmd == .dumpLattice(
                 modelPath: "Models/mecari_prons.bin",
                 inputs: ["平成10年"]
+            )
+        )
+
+        let alignCmd = try CLIArguments.parse([
+            "align-pron",
+            "--model", "Models/mecari_pron_aligner.bin",
+            "--robust",
+            "東京\tとうきょう"
+        ])
+        #expect(
+            alignCmd == .alignPron(
+                modelPath: "Models/mecari_pron_aligner.bin",
+                mode: .robust,
+                inputs: ["東京\tとうきょう"]
+            )
+        )
+
+        let convertCmd = try CLIArguments.parse([
+            "convert-pron",
+            "--model", "Models/mecari_pron_aligner.bin",
+            "--mode", "tenji",
+            "平成\tへいせい"
+        ])
+        #expect(
+            convertCmd == .convertPron(
+                modelPath: "Models/mecari_pron_aligner.bin",
+                mode: .tenji,
+                inputs: ["平成\tへいせい"]
             )
         )
 

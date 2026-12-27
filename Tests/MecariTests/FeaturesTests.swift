@@ -86,6 +86,50 @@ struct FeaturesTests {
             #expect(extractor.semioticTypeString(digitLattice, nodeId: fiveId) == "INTEGER_OR_DIGIT")
             extractor.scoreAll(&digitLattice)
             #expect(digitLattice.nodes[fiveId].score == 7.0)
+
+            var urlLattice = Lattice(MecariText("google.com:443"))
+            let domainId = urlLattice.insert(begin: 0, surfaceBegin: 0, end: 10)
+            urlLattice.nodes[domainId].parts = [PronPart.plain("ぐーぐる"), PronPart.plain("どっと"), PronPart.plain("こむ")]
+            urlLattice.nodes[domainId].attributes.insert(.aswd)
+            let portId = urlLattice.insert(begin: 11, surfaceBegin: 11, end: 14)
+            urlLattice.nodes[portId].parts = [PronPart.plain("よんひゃく"), PronPart.plain("よんじゅう"), PronPart.plain("さん")]
+            urlLattice.nodes[portId].semioticType = SemioticType.integer.rawValue
+
+            let urlGlobal = extractor.analyzeGlobal(urlLattice)
+            var urlCollector = FeatureDebugCollector(
+                indexer: try {
+                    let urlFeatBytes = TestBinaryBuilders.encodeFeatureExtractorFlatBuffer(
+                        stringFeatures: [
+                            ("ASWD:URL_DOMAIN", 2.0),
+                            ("google.com/ぐーぐる どっと こむ:URL_DOMAIN", 4.0),
+                            ("INTEGER:URL_PORT", 6.0)
+                        ],
+                        leftContextWidth: 2,
+                        version: 3,
+                        salientTokens: []
+                    )
+                    return try urlFeatBytes.withUnsafeBytes { uRaw in
+                        try FeatureExtractor(table: FlatTable.root(of: uRaw)).indexer
+                    }
+                }()
+            )
+            extractor.populateFeatures(
+                in: urlLattice,
+                nodeId: domainId,
+                global: urlGlobal,
+                into: &urlCollector
+            )
+            #expect(urlCollector.matchedKeys.contains("ASWD:URL_DOMAIN\t0.5"))
+            #expect(urlCollector.matchedKeys.contains("google.com/ぐーぐる どっと こむ:URL_DOMAIN\t0.5"))
+
+            var portCollector = FeatureDebugCollector(indexer: urlCollector.indexer)
+            extractor.populateFeatures(
+                in: urlLattice,
+                nodeId: portId,
+                global: urlGlobal,
+                into: &portCollector
+            )
+            #expect(portCollector.matchedKeys.contains("INTEGER:URL_PORT\t0.5"))
         }
     }
 }

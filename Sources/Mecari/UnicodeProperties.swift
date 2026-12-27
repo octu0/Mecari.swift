@@ -47,6 +47,11 @@ enum UnicodeGeneralCategory: Int, Sendable {
     func isMark() -> Bool {
         6 <= rawValue && rawValue <= 8
     }
+
+    @inline(__always)
+    func isPunctuation() -> Bool {
+        (19 <= rawValue && rawValue <= 23) || rawValue == 28 || rawValue == 29
+    }
 }
 
 /// ICU `UBlockCode` block identifiers referenced by Mecari normalization and OOV rules.

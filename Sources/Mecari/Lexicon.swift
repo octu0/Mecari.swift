@@ -39,6 +39,23 @@ struct PronPart: Equatable, Sendable {
             spelling: spelling
         )
     }
+
+    /// Returns deduplicated lexical accent positions `<= 31` in ascending order, matching `LexicalAccentTypes`.
+    func sortedUniqueLexicalAccents() -> [UInt8] {
+        if accents.isEmpty {
+            return []
+        }
+        var mask: UInt32 = 0
+        for accent in accents where accent <= 31 {
+            mask |= (UInt32(1) << UInt32(accent))
+        }
+        var sorted: [UInt8] = []
+        while mask != 0 {
+            sorted.append(UInt8(mask.trailingZeroBitCount))
+            mask &= (mask &- 1)
+        }
+        return sorted
+    }
 }
 
 /// Sentinel pronunciations for unannotated and empty lattice spans.

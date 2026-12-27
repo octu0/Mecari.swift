@@ -3,6 +3,7 @@
 /// Single token along the decoded Viterbi best path.
 public struct MecariToken: Equatable, Sendable {
     public let surface: String
+    public let subwords: [MecariSubword]
     public let subwordPronunciations: [String]
     public let hasPrecedingSpace: Bool
 
@@ -12,7 +13,21 @@ public struct MecariToken: Equatable, Sendable {
         hasPrecedingSpace: Bool
     ) {
         self.surface = surface
+        self.subwords = subwordPronunciations.map {
+            MecariSubword(pronunciation: $0, pitchAccent: nil)
+        }
         self.subwordPronunciations = subwordPronunciations
+        self.hasPrecedingSpace = hasPrecedingSpace
+    }
+
+    public init(
+        surface: String,
+        subwords: [MecariSubword],
+        hasPrecedingSpace: Bool
+    ) {
+        self.surface = surface
+        self.subwords = subwords
+        self.subwordPronunciations = subwords.map(\.pronunciation)
         self.hasPrecedingSpace = hasPrecedingSpace
     }
 
@@ -29,31 +44,44 @@ public struct MecariToken: Equatable, Sendable {
     }
 }
 
-/// Japanese pronunciation, reading, and Tenji analyzer (`JapaneseModelLinearPronOnlyData`, `MJL0`).
+/// Japanese pronunciation, reading, Tenji, and pitch-accent analyzer (`MJL0` and `MJLL`).
 public struct MecariAnalyzer: Sendable {
     private let file: MappedFile
     private let modelOutputType: MecariOutputType
     private let lexicon: Lexicon
     private let features: FeatureExtractor
+    private let accentScorer: AccentScorer?
     private let suffixWords: SuffixWordVerbalizer?
     private let money: MonetaryData?
-    private let foreignToKana: ForeignToKana?
+    private let timeZoneData: TimeZoneData?
+    private let foreignToKana: ForeignToKana
 
-    /// Memory-maps a local `MJL0` model binary (`mecari_prons.bin`, `mecari_readings.bin`, or `mecari_tenji.bin`).
+    /// Memory-maps a local `MJL0` (`mecari_prons.bin`, `mecari_readings.bin`, `mecari_tenji.bin`) or `MJLL` (`mecari_prons_pitch.bin`, `mecari_readings_pitch.bin`) model binary.
     public init(modelPath: String) throws {
         let mapped = try MappedFile(path: modelPath)
-        guard FlatTable.identifier(of: mapped.bytes) == "MJL0" else {
-            throw MecariError.invalidModelFormat("expected MJL0 file identifier")
+        let identifier = FlatTable.identifier(of: mapped.bytes)
+        guard identifier == "MJL0" || identifier == "MJLL" else {
+            throw MecariError.invalidModelFormat("expected MJL0 or MJLL file identifier")
         }
         let root = FlatTable.root(of: mapped.bytes)
         guard let populatorTable = root.nestedRoot(0),
               let dictionaryTable = populatorTable.nestedRoot(5),
               let scorerTable = root.nestedRoot(1) else {
-            throw MecariError.invalidModelFormat("missing required MJL0 populator/dictionary/scorer sections")
+            throw MecariError.invalidModelFormat("missing required populator/dictionary/scorer sections")
         }
         let rawOutputType = populatorTable.uint8(6)
         guard let parsedOutputType = MecariOutputType(rawValue: rawOutputType) else {
             throw MecariError.invalidModelFormat("unsupported output_type \(rawOutputType)")
+        }
+
+        let loadedAccentScorer: AccentScorer?
+        if identifier == "MJLL" {
+            guard let accentTable = root.nestedRoot(2) else {
+                throw MecariError.invalidModelFormat("missing MJLL accent_scorer section")
+            }
+            loadedAccentScorer = try AccentScorer(table: accentTable)
+        } else {
+            loadedAccentScorer = nil
         }
 
         let loadedSuffixWords: SuffixWordVerbalizer? = if let suffixTable = populatorTable.nestedRoot(1) {
@@ -66,18 +94,25 @@ public struct MecariAnalyzer: Sendable {
         } else {
             nil
         }
-        let loadedForeignToKana: ForeignToKana? = if let foreignTable = populatorTable.nestedRoot(7) {
-            try ForeignToKana(table: foreignTable)
+        let loadedTimeZones: TimeZoneData? = if let tzTable = populatorTable.nestedRoot(4) {
+            try TimeZoneData(table: tzTable)
         } else {
             nil
+        }
+        let loadedForeignToKana: ForeignToKana = if let foreignTable = populatorTable.nestedRoot(7) {
+            try ForeignToKana(table: foreignTable)
+        } else {
+            ForeignToKana.withoutModelData()
         }
 
         self.file = mapped
         self.modelOutputType = parsedOutputType
         self.lexicon = try Lexicon(table: dictionaryTable)
         self.features = try FeatureExtractor(table: scorerTable)
+        self.accentScorer = loadedAccentScorer
         self.suffixWords = loadedSuffixWords
         self.money = loadedMoney
+        self.timeZoneData = loadedTimeZones
         self.foreignToKana = loadedForeignToKana
     }
 
@@ -86,7 +121,12 @@ public struct MecariAnalyzer: Sendable {
         modelOutputType
     }
 
-    /// Analyzes a single line of text and returns the Viterbi best-path tokens.
+    /// Returns true when the loaded model includes a pitch-accent scorer (`MJLL`).
+    public func hasPitchAccent() -> Bool {
+        accentScorer != nil
+    }
+
+    /// Analyzes a single line of text and returns the Viterbi best-path tokens (with pitch accents populated for `MJLL` models).
     public func analyze(_ line: String) -> [MecariToken] {
         let normalized = InputNormalization.normalize(line)
         if normalized.isEmpty {
@@ -94,6 +134,38 @@ public struct MecariAnalyzer: Sendable {
         }
         var lattice = buildScoredLattice(normalized)
         let bestIds = lattice.decode()
+        if let scorer = accentScorer {
+            let predictedAccents = scorer.predictAccents(
+                in: lattice,
+                bestNodeIds: bestIds,
+                suffixWords: suffixWords
+            )
+            var output: [MecariToken] = []
+            output.reserveCapacity(bestIds.count)
+            for (nodeIdx, nodeId) in bestIds.enumerated() {
+                let node = lattice.nodes[nodeId]
+                let accentsForNode = predictedAccents[nodeIdx]
+                var subwords: [MecariSubword] = []
+                subwords.reserveCapacity(node.parts.count)
+                for (partIdx, part) in node.parts.enumerated() {
+                    subwords.append(
+                        MecariSubword(
+                            pronunciation: part.pron,
+                            pitchAccent: accentsForNode[partIdx]
+                        )
+                    )
+                }
+                output.append(
+                    MecariToken(
+                        surface: lattice.surface(of: nodeId),
+                        subwords: subwords,
+                        hasPrecedingSpace: node.surfaceBegin != node.begin
+                    )
+                )
+            }
+            return output
+        }
+
         return bestIds.map { nodeId in
             let node = lattice.nodes[nodeId]
             return MecariToken(
@@ -143,6 +215,7 @@ public struct MecariAnalyzer: Sendable {
             lexicon: lexicon,
             suffixWords: suffixWords,
             money: money,
+            timeZoneData: timeZoneData,
             foreignToKana: foreignToKana
         )
         populator.populateAll()

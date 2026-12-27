@@ -37,6 +37,24 @@ struct SuccinctTests {
                 }
             }
         }
+
+        // Verify 64-bit `findUInt64` across wide 60-bit low widths where bit fields straddle 64-bit word boundaries.
+        let wide64Keys: [UInt64] = [
+            0x0123_4567_89AB_CDEF,
+            0x3456_789A_BCDE_F012,
+            0x7FFF_0000_1111_2222,
+            0xEEDC_BA98_7654_3210
+        ]
+        let wide64Encoded = TestBinaryBuilders.encodeEliasFano(wide64Keys, lowBitWidth: 60)
+        try wide64Encoded.withUnsafeBytes { raw64 in
+            let decoder64 = try EliasFanoDecoder(bytes: raw64)
+            for (idx, expectedKey) in wide64Keys.enumerated() {
+                #expect(decoder64.value(at: idx) == expectedKey)
+                #expect(decoder64.findUInt64(expectedKey) == idx)
+            }
+            #expect(decoder64.findUInt64(0x3456_789A_BCDE_F013) == nil)
+            #expect(decoder64.findUInt64(0xFFFF_FFFF_FFFF_FFFF) == nil)
+        }
     }
 
     @Test

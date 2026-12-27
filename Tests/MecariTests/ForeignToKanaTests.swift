@@ -37,6 +37,10 @@ struct ForeignToKanaTests {
             #expect(engine.transliterate("tokyo cat bé") == ["ときょ", "っかと", "べー"])
             #expect(engine.transliterate("ка") == ["か"])
         }
+
+        let romajiFallback = ForeignToKana.withoutModelData()
+        #expect(romajiFallback.transliterate("mecari café naïve") == ["めかり", "かふぇ", "ないゔぇ"])
+        #expect(romajiFallback.transliterate("Zürich") == nil)
     }
 
     // Verifies syllable estimation heuristics for silent trailing `-e` and syllabic `-le`.

@@ -35,6 +35,9 @@ enum MecariCLIMain {
             let analyzer = try MecariAnalyzer(modelPath: modelPath)
             let lines = resolveLines(inputs)
             for line in lines {
+                if format == .ltsv && line.isEmpty {
+                    continue
+                }
                 let tokens = analyzer.analyze(line)
                 print(MCorpusFormatter.format(tokens, as: format))
             }
@@ -48,6 +51,49 @@ enum MecariCLIMain {
                     print("*")
                 }
             }
+        case .alignPron(let modelPath, let mode, let inputs):
+            let model = try PronAlignerModel(modelPath: modelPath)
+            let lines = resolveLines(inputs)
+            for line in lines where line.isEmpty != true {
+                let (surface, pron) = try splitTabPair(line)
+                let result: PronAlignmentResult = switch mode {
+                case .exact:
+                    model.align(surface: surface, pronunciation: pron)
+                case .robust:
+                    model.alignRobust(surface: surface, pronunciation: pron)
+                }
+                let formattedPairs = result.pairs
+                    .map { "\($0.surface)/\($0.pronunciation)" }
+                    .joined(separator: " ")
+                print("\(result.cost)\t\(formattedPairs)")
+            }
+        case .convertPron(let modelPath, let mode, let inputs):
+            let model = try PronAlignerModel(modelPath: modelPath)
+            let lines = resolveLines(inputs)
+            for line in lines where line.isEmpty != true {
+                let (surface, reading) = try splitTabPair(line)
+                switch mode {
+                case .tts:
+                    print(PronConverter.toPronunciation(surface: surface, reading: reading, aligner: model))
+                case .tenji:
+                    print(PronConverter.toTenjiReading(surface: surface, reading: reading, aligner: model))
+                case .haToWa:
+                    print(PronConverter.heuristicallyReplaceHaWithWa(surface: surface, reading: reading, aligner: model))
+                case .furigana:
+                    let spans = PronConverter.alignFuriganaSpans(
+                        surface: surface,
+                        pronunciation: reading,
+                        aligner: model
+                    )
+                    let formatted = spans.map { span -> String in
+                        if span.isTrivial {
+                            return span.surface
+                        }
+                        return "\(span.surface)[\(span.pronunciation)]"
+                    }.joined(separator: "|")
+                    print(formatted)
+                }
+            }
         case .dumpLattice(let modelPath, let inputs):
             let analyzer = try MecariAnalyzer(modelPath: modelPath)
             let lines = resolveLines(inputs)
@@ -55,6 +101,15 @@ enum MecariCLIMain {
                 print(analyzer.dumpLattice(line), terminator: "")
             }
         }
+    }
+
+    private static func splitTabPair(_ line: String) throws -> (String, String) {
+        guard let tabIndex = line.firstIndex(of: "\t") else {
+            throw CLIArgumentError.malformedTabSeparatedInput(line)
+        }
+        let left = String(line[..<tabIndex])
+        let right = String(line[line.index(after: tabIndex)...])
+        return (left, right)
     }
 
     private static func resolveLines(_ explicitInputs: [String]) -> [String] {

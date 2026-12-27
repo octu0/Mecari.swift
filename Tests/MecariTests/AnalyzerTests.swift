@@ -77,6 +77,7 @@ struct AnalyzerTests {
 
         let pronAnalyzer = try MecariAnalyzer(modelPath: pronURL.path)
         #expect(pronAnalyzer.outputType() == .pronunciation)
+        #expect(pronAnalyzer.hasPitchAccent() != true)
         #expect(pronAnalyzer.analyze("   ").isEmpty)
 
         let pronTokens = pronAnalyzer.analyze("10年 行く")
@@ -104,5 +105,36 @@ struct AnalyzerTests {
         #expect(throws: MecariError.self) {
             try MecariAnalyzer(modelPath: badURL.path)
         }
+
+        let pitchURL = tempDir.appendingPathComponent("mecari_pitch_test_\(UUID().uuidString).bin")
+        let pitchModelBytes = try TestBinaryBuilders.encodeMJLLModelFlatBuffer(
+            outputType: .pronunciation,
+            words: [
+                ("雨", [[PronPart(pron: "あめ", accents: [1], spelling: "雨")]]),
+                ("が", [[PronPart(pron: "が", accents: [0], spelling: "が")]])
+            ],
+            nodeFeatures: [
+                ("WR:雨/あめ", 5.0),
+                ("WR:が/が", 5.0)
+            ],
+            accentFeatures: [
+                ("AL:^-2:W:雨", 8.0),
+                ("3:64", 4.0)
+            ],
+            suffixVerbalizerBytes: nil,
+            monetaryBytes: nil,
+            foreignToKanaBytes: nil
+        )
+        try Data(pitchModelBytes).write(to: pitchURL)
+        defer {
+            try? FileManager.default.removeItem(at: pitchURL)
+        }
+
+        let pitchAnalyzer = try MecariAnalyzer(modelPath: pitchURL.path)
+        #expect(pitchAnalyzer.hasPitchAccent())
+        let pitchTokens = pitchAnalyzer.analyze("雨が")
+        #expect(pitchTokens.count == 2)
+        #expect(pitchTokens[0].subwords == [MecariSubword(pronunciation: "あめ", pitchAccent: MecariPitchAccent(phraseStart: true, downPitchMora: 1))])
+        #expect(pitchTokens[1].subwords == [MecariSubword(pronunciation: "が", pitchAccent: MecariPitchAccent(phraseStart: false, downPitchMora: 0))])
     }
 }

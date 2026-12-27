@@ -46,6 +46,11 @@ struct NumericSpan: Equatable, Sendable {
     }
 
     @inline(__always)
+    func isDecimalPart() -> Bool {
+        isDecimalInt || isDecimalFrac()
+    }
+
+    @inline(__always)
     func hasDecimalQuantity() -> Bool {
         isDecimalFrac() && decimalQuantityStart != span.end
     }
@@ -65,6 +70,20 @@ struct NumericSpan: Equatable, Sendable {
         digits.isEmpty != true
             && digits.count <= NumberVerbalization.maxCardinalDigits
             && (digits[0] != 0 || digits.count == 1)
+    }
+
+    @inline(__always)
+    func isArabicCardinal() -> Bool {
+        hasKanji() != true && isDecimalPart() != true && isVerbalizableAsCardinal()
+    }
+
+    @inline(__always)
+    func asInt() -> Int {
+        var result = 0
+        for digit in digits {
+            result = (result * 10) + digit
+        }
+        return result
     }
 
     @inline(__always)

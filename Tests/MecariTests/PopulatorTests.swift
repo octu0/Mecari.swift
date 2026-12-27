@@ -18,6 +18,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             camelPop.populateValidBoundaries()
@@ -33,6 +34,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             zwjPop.populateValidBoundaries()
@@ -45,6 +47,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             iterPop.populateAll()
@@ -77,6 +80,7 @@ struct PopulatorTests {
                     lexicon: lexicon,
                     suffixWords: nil,
                     money: nil,
+                    timeZoneData: nil,
                     foreignToKana: ftk
                 )
                 pop.populateAll()
@@ -86,6 +90,23 @@ struct PopulatorTests {
                 let readings = bestIds.map { pop.lattice.nodes[$0].concatenatedPron() }
                 #expect(surfaces == ["Obama", "'s"])
                 #expect(readings == ["おばま", "ず"])
+
+                // Inside a URL span, 5+ letter lowercase words that are not ordinary LSEQ candidates still receive an LSEQ candidate node.
+                var urlPop = Populator(
+                    lattice: Lattice(MecariText("abcde.com")),
+                    outputType: .pronunciation,
+                    lexicon: lexicon,
+                    suffixWords: nil,
+                    money: nil,
+                    timeZoneData: nil,
+                    foreignToKana: nil
+                )
+                urlPop.populateAll()
+                let hasDomainLseq = urlPop.lattice.beginNodes[0].contains { id in
+                    urlPop.lattice.surface(of: id) == "abcde"
+                        && urlPop.lattice.nodes[id].attributes.contains(.lseq)
+                }
+                #expect(hasDomainLseq)
             }
         }
     }
@@ -110,6 +131,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             vowelFollowing.populateAll()
@@ -128,6 +150,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             consonantFollowing.populateAll()
@@ -146,6 +169,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             finalWithAlt.populateAll()
@@ -160,6 +184,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             finalSole.populateAll()
@@ -173,6 +198,7 @@ struct PopulatorTests {
                 lexicon: lexicon,
                 suffixWords: nil,
                 money: nil,
+                timeZoneData: nil,
                 foreignToKana: nil
             )
             disconnected.populateValidBoundaries()

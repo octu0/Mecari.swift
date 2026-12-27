@@ -122,4 +122,128 @@ extension JapaneseUtil {
             || (0x308F <= cp && cp <= 0x3091)
             || cp == 0x3093
     }
+
+    enum HiraganaVowelType: Equatable, Sendable {
+        case none
+        case a
+        case i
+        case u
+        case e
+        case o
+    }
+
+    @inline(__always)
+    static func isHiraganaYoon(_ cp: UInt32) -> Bool {
+        switch cp {
+        case 0x30FC, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3083, 0x3085, 0x3087, 0x308E:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @inline(__always)
+    static func startsWithHiraganaYoon(_ pron: String) -> Bool {
+        guard let firstScalar = pron.unicodeScalars.first else {
+            return false
+        }
+        return isHiraganaYoon(firstScalar.value)
+    }
+
+    static func isAccentNumber(_ surface: String) -> Bool {
+        if surface.isEmpty {
+            return false
+        }
+        for scalar in surface.unicodeScalars {
+            let cp = scalar.value
+            if 0x30 <= cp && cp <= 0x39 {
+                continue
+            }
+            switch cp {
+            case 0x96F6, 0x3007, 0x4E00, 0x4E8C, 0x4E09, 0x56DB, 0x4E94, 0x516D,
+                 0x4E03, 0x516B, 0x4E5D, 0x5341, 0x767E, 0x5343, 0x4E07, 0x5104,
+                 0x5146, 0x53C2, 0x58F1, 0x5F10, 0x62FE, 0x9621, 0x842C:
+                continue
+            default:
+                return false
+            }
+        }
+        return true
+    }
+
+    static func isSpecialSound(_ pron: String) -> Bool {
+        for scalar in pron.unicodeScalars {
+            switch scalar.value {
+            case 0x3083, 0x3085, 0x3087, 0x30FC, 0x3093, 0x3063:
+                return true
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    static func hiraganaVowelType(of cp: UInt32) -> HiraganaVowelType {
+        switch cp {
+        case 0x3042, 0x304B, 0x3055, 0x305F, 0x306A, 0x306F, 0x307E, 0x3084, 0x3089, 0x308F,
+             0x304C, 0x3056, 0x3060, 0x3070, 0x3071, 0x3041, 0x3083, 0x308E:
+            return .a
+        case 0x3044, 0x304D, 0x3057, 0x3061, 0x306B, 0x3072, 0x307F, 0x308A,
+             0x304E, 0x3058, 0x3062, 0x3073, 0x3074, 0x3043:
+            return .i
+        case 0x3046, 0x304F, 0x3059, 0x3064, 0x306C, 0x3075, 0x3080, 0x3086, 0x308B,
+             0x3094, 0x3050, 0x305A, 0x3065, 0x3076, 0x3077, 0x3045, 0x3085:
+            return .u
+        case 0x3048, 0x3051, 0x305B, 0x3066, 0x306D, 0x3078, 0x3081, 0x308C,
+             0x3052, 0x305C, 0x3067, 0x3079, 0x307A, 0x3047:
+            return .e
+        case 0x304A, 0x3053, 0x305D, 0x3068, 0x306E, 0x307B, 0x3082, 0x3088, 0x308D, 0x3092,
+             0x3054, 0x305E, 0x3069, 0x307C, 0x307D, 0x3049, 0x3087:
+            return .o
+        default:
+            return .none
+        }
+    }
+
+    private static let ingPrecedingHiragana: Set<UInt32> = [
+        0x3044, 0x304D, 0x3057, 0x3061, 0x306B, 0x3072, 0x307F, 0x308A,
+        0x3090, 0x304E, 0x3058, 0x3062, 0x3073, 0x3074, 0x3043
+    ]
+
+    private static func isNonAccentMora(_ mora: String) -> Bool {
+        mora == "ん" || mora == "ー" || mora == "っ"
+    }
+
+    private static func hasIngSuffix(_ pron: String) -> Bool {
+        let scalars = Array(pron.unicodeScalars)
+        if scalars.count < 3 {
+            return false
+        }
+        let count = scalars.count
+        if scalars[count - 2].value != 0x3093 || scalars[count - 1].value != 0x3050 {
+            return false
+        }
+        return ingPrecedingHiragana.contains(scalars[count - 3].value)
+    }
+
+    /// Predicts the default 1-based lexical accent nucleus mora index (or `0` for flat `-ing` words) for loanword Hiragana pronunciations.
+    static func defaultForeignWordAccentType(_ pronHiragana: String) -> UInt8 {
+        let moras = JapaneseMoras.split(pronHiragana, nonMora: .omitNonMora)
+        let numMora = moras.count
+        if numMora <= 3 {
+            return 1
+        }
+        if 4 < numMora && hasIngSuffix(pronHiragana) {
+            return 0
+        }
+        var accentPosition = numMora - 3
+        if pronHiragana.hasSuffix("ーん") != true && isNonAccentMora(moras[numMora - 1]) {
+            accentPosition -= 1
+        }
+        while 1 <= accentPosition && isNonAccentMora(moras[accentPosition]) {
+            accentPosition -= 1
+        }
+        let clamped = max(accentPosition, 0) + 1
+        return UInt8(min(clamped, 255))
+    }
 }

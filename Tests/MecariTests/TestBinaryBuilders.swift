@@ -59,14 +59,18 @@ enum TestBinaryBuilders {
             return out
         }
 
-        let zeroBits = Int(maxValue >> UInt64(lowBitWidth))
+        let zeroBits = if lowBitWidth == 64 { 0 } else { Int(maxValue >> UInt64(lowBitWidth)) }
         let highBitCount = count + zeroBits + 1
         var highBytes = [UInt8](repeating: 0, count: (highBitCount + 7) / 8)
         var lowBytes = [UInt8](repeating: 0, count: ((count * lowBitWidth) + 7) / 8)
-        let lowMask: UInt64 = if lowBitWidth == 0 { 0 } else { (UInt64(1) << UInt64(lowBitWidth)) - 1 }
+        let lowMask: UInt64 = if lowBitWidth == 0 {
+            0
+        } else {
+            if lowBitWidth == 64 { UInt64.max } else { (UInt64(1) << UInt64(lowBitWidth)) - 1 }
+        }
 
         for (index, value) in values.enumerated() {
-            let highPart = Int(value >> UInt64(lowBitWidth))
+            let highPart = if lowBitWidth == 64 { 0 } else { Int(value >> UInt64(lowBitWidth)) }
             setBit(highPart + index, in: &highBytes)
             if 0 < lowBitWidth {
                 writeBits(
@@ -544,6 +548,142 @@ enum TestBinaryBuilders {
         return rootBuilder.finish(
             rootTableOffset: mjlRoot,
             identifier: "MJL0"
+        )
+    }
+
+    /// Builds a standalone `JapaneseAccentFeatureExtractorData` FlatBuffer.
+    static func encodeAccentScorerFlatBuffer(
+        stringFeatures: [(String, Float)],
+        version: UInt32
+    ) -> [UInt8] {
+        var builder = TestFlatBufferBuilder()
+        let rawFeatures = stringFeatures.map { (Array($0.0.utf8), $0.1) }
+        let indexerTable = writeFeatureIndexerTable(into: &builder, rawFeatures: rawFeatures)
+        let configTable = builder.writeTable([
+            .uint32(version)
+        ])
+        let root = builder.writeTable([
+            .offset(configTable),
+            .offset(indexerTable)
+        ])
+        return builder.finish(
+            rootTableOffset: root,
+            identifier: "JAF0"
+        )
+    }
+
+    /// Builds a standalone `MJLL` (`JapaneseAnalyzerWithLinearNodeAndAccentScorerData`) FlatBuffer.
+    static func encodeMJLLModelFlatBuffer(
+        outputType: MecariOutputType,
+        words: [(String, [[PronPart]])],
+        nodeFeatures: [(String, Float)],
+        accentFeatures: [(String, Float)],
+        suffixVerbalizerBytes: [UInt8]?,
+        monetaryBytes: [UInt8]?,
+        foreignToKanaBytes: [UInt8]?
+    ) throws -> [UInt8] {
+        let lexiconBytes = try encodeLexiconFlatBuffer(words)
+        let scorerBytes = encodeFeatureExtractorFlatBuffer(
+            stringFeatures: nodeFeatures,
+            leftContextWidth: 2,
+            version: 3,
+            salientTokens: []
+        )
+        let accentBytes = encodeAccentScorerFlatBuffer(
+            stringFeatures: accentFeatures,
+            version: 2
+        )
+
+        var popBuilder = TestFlatBufferBuilder()
+        let suffixField: TestFlatBufferBuilder.FieldValue = if let suf = suffixVerbalizerBytes {
+            .offset(popBuilder.writeBytesVector(suf, alignment: 8))
+        } else {
+            .none
+        }
+        let moneyField: TestFlatBufferBuilder.FieldValue = if let mon = monetaryBytes {
+            .offset(popBuilder.writeBytesVector(mon, alignment: 8))
+        } else {
+            .none
+        }
+        let dictField: TestFlatBufferBuilder.FieldValue = .offset(
+            popBuilder.writeBytesVector(lexiconBytes, alignment: 8)
+        )
+        let ftkField: TestFlatBufferBuilder.FieldValue = if let ftk = foreignToKanaBytes {
+            .offset(popBuilder.writeBytesVector(ftk, alignment: 8))
+        } else {
+            .none
+        }
+
+        let popRoot = popBuilder.writeTable([
+            .none,
+            suffixField,
+            .none,
+            moneyField,
+            .none,
+            dictField,
+            .uint8(outputType.rawValue),
+            ftkField
+        ])
+        let populatorBytes = popBuilder.finish(
+            rootTableOffset: popRoot,
+            identifier: "JLP0"
+        )
+
+        var rootBuilder = TestFlatBufferBuilder()
+        let popVec = rootBuilder.writeBytesVector(populatorBytes, alignment: 8)
+        let scorerVec = rootBuilder.writeBytesVector(scorerBytes, alignment: 8)
+        let accentVec = rootBuilder.writeBytesVector(accentBytes, alignment: 8)
+        let mjllRoot = rootBuilder.writeTable([
+            .offset(popVec),
+            .offset(scorerVec),
+            .offset(accentVec)
+        ])
+        return rootBuilder.finish(
+            rootTableOffset: mjllRoot,
+            identifier: "MJLL"
+        )
+    }
+
+    /// Builds a standalone `PronAlignerDataFbs` FlatBuffer from `(surface, pron, cost)` triples.
+    static func encodePronAlignerFlatBuffer(
+        entries: [(surface: String, pron: String, cost: UInt16)]
+    ) -> [UInt8] {
+        var hashed = entries.map { item in
+            (PronAlignerModel.fingerprint(surface: item.surface, pronunciation: item.pron), item.cost)
+        }
+        hashed.sort { $0.0 < $1.0 }
+
+        var uniqueFingerprints: [UInt64] = []
+        var sortedCosts: [UInt16] = []
+        for (fp, cost) in hashed {
+            if uniqueFingerprints.last == fp {
+                sortedCosts[sortedCosts.count - 1] = cost
+            } else {
+                uniqueFingerprints.append(fp)
+                sortedCosts.append(cost)
+            }
+        }
+
+        let efBytes = encodeEliasFano(uniqueFingerprints, lowBitWidth: 60)
+        var costRawBytes: [UInt8] = []
+        for cost in sortedCosts {
+            appendUInt16LE(cost, to: &costRawBytes)
+        }
+
+        var builder = TestFlatBufferBuilder()
+        let fpVec = builder.writeBytesVector(efBytes, alignment: 8)
+        let costsVec = builder.writeStructsVector(
+            elementCount: sortedCosts.count,
+            rawBytes: costRawBytes,
+            alignment: 4
+        )
+        let root = builder.writeTable([
+            .offset(fpVec),
+            .offset(costsVec)
+        ])
+        return builder.finish(
+            rootTableOffset: root,
+            identifier: ""
         )
     }
 }

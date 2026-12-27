@@ -115,6 +115,7 @@ struct MoneyTests {
                     lexicon: lexicon,
                     suffixWords: nil,
                     money: monetary,
+                    timeZoneData: nil,
                     foreignToKana: nil
                 )
                 gbpReadingPop.populateAfterDictionary()
@@ -128,12 +129,19 @@ struct MoneyTests {
                     lexicon: lexicon,
                     suffixWords: nil,
                     money: monetary,
+                    timeZoneData: nil,
                     foreignToKana: nil
                 )
                 usdReadingPop.populateAfterDictionary()
                 let usdProns = usdReadingPop.lattice.beginNodes[0].map { usdReadingPop.lattice.nodes[$0].concatenatedPron() }
                 #expect(usdProns.contains("にじゅっせんと"))
                 #expect(usdProns.contains("れいてんにどる"))
+                let usdSubunitNode = try #require(
+                    usdReadingPop.lattice.beginNodes[0].first {
+                        usdReadingPop.lattice.nodes[$0].concatenatedPron() == "にじゅっせんと"
+                    }
+                )
+                #expect(usdReadingPop.lattice.nodes[usdSubunitNode].parts.last?.accents == [1])
 
                 // Tenji mode skips `populateMoney`.
                 var tenjiPop = Populator(
@@ -142,6 +150,7 @@ struct MoneyTests {
                     lexicon: lexicon,
                     suffixWords: nil,
                     money: monetary,
+                    timeZoneData: nil,
                     foreignToKana: nil
                 )
                 tenjiPop.populateAfterDictionary()

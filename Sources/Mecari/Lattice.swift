@@ -29,13 +29,14 @@ enum CharCategory {
     }
 }
 
-/// Pre-indexed input text storing Unicode scalars, UTF-8 byte offsets, and per-code-point ICU properties.
+/// Pre-indexed input text storing Unicode scalars, UTF-8 byte offsets, per-code-point ICU properties, and URL span classifications.
 struct MecariText: Sendable {
     let scalars: [UInt32]
     let utf8: [UInt8]
     let offsets: [Int]
     let categories: [UInt8]
     let properties: [CodePointProperties]
+    let urlTypes: [UrlSpanType]
 
     init(_ text: String) {
         var builtScalars: [UInt32] = []
@@ -60,6 +61,10 @@ struct MecariText: Sendable {
         self.offsets = builtOffsets
         self.categories = builtCategories
         self.properties = builtProperties
+        self.urlTypes = UrlMatcher.buildCodePointUrlTypes(
+            scalars: builtScalars,
+            properties: builtProperties
+        )
     }
 
     @inline(__always)

@@ -79,6 +79,7 @@ struct CounterSuffixTests {
                     lexicon: lexicon,
                     suffixWords: verbalizer,
                     money: nil,
+                    timeZoneData: nil,
                     foreignToKana: nil
                 )
                 pop3000.populateAll()
@@ -92,11 +93,15 @@ struct CounterSuffixTests {
                     lexicon: lexicon,
                     suffixWords: verbalizer,
                     money: nil,
+                    timeZoneData: nil,
                     foreignToKana: nil
                 )
                 popTenji.populateAll()
                 let honPronsTenji = popTenji.lattice.beginNodes[2].map { popTenji.lattice.nodes[$0].concatenatedPron() }
                 #expect(honPronsTenji.contains("ぼん"))
+
+                #expect(verbalizer.counterSuffixType(suffix: "本", reading: "ほん") == "本")
+                #expect(verbalizer.counterSuffixType(suffix: "個", reading: "こ") == nil)
             }
         }
     }

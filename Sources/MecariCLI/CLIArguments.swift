@@ -1,3 +1,17 @@
+/// Alignment mode for `mecari-cli align-pron`.
+enum PronAlignMode: String, Equatable, Sendable {
+    case exact
+    case robust
+}
+
+/// Conversion mode for `mecari-cli convert-pron`.
+enum PronConvertMode: String, Equatable, Sendable {
+    case tts
+    case tenji
+    case haToWa = "ha-to-wa"
+    case furigana
+}
+
 /// Argument parsing failures surfaced by `mecari-cli`.
 enum CLIArgumentError: Error, Equatable, Sendable {
     case missingSubcommand
@@ -6,7 +20,9 @@ enum CLIArgumentError: Error, Equatable, Sendable {
     case missingOptionValue(String)
     case invalidModelKind(String)
     case invalidOutputFormat(String)
+    case invalidConvertMode(String)
     case missingRequiredOption(String)
+    case malformedTabSeparatedInput(String)
 }
 
 /// Parsed command invocation for `mecari-cli`.
@@ -15,6 +31,8 @@ enum CLICommand: Equatable, Sendable {
     case download(tag: String, kinds: [MecariModelKind], outputPath: String)
     case analyze(modelPath: String, format: AnalyzeOutputFormat, inputs: [String])
     case transliterate(modelPath: String, words: [String])
+    case alignPron(modelPath: String, mode: PronAlignMode, inputs: [String])
+    case convertPron(modelPath: String, mode: PronConvertMode, inputs: [String])
     case dumpLattice(modelPath: String, inputs: [String])
 }
 
@@ -34,6 +52,10 @@ enum CLIArguments {
             return try parseAnalyze(tail)
         case "transliterate":
             return try parseTransliterate(tail)
+        case "align-pron":
+            return try parseAlignPron(tail)
+        case "convert-pron":
+            return try parseConvertPron(tail)
         case "dump-lattice":
             return try parseDumpLattice(tail)
         default:
@@ -97,7 +119,7 @@ enum CLIArguments {
         case selectPhase1:
             MecariModelKind.phase1Supported
         default:
-            MecariModelKind.phase1Supported
+            MecariModelKind.allCases
         }
 
         return .download(
@@ -189,6 +211,92 @@ enum CLIArguments {
         )
     }
 
+    private static func parseAlignPron(_ args: [String]) throws -> CLICommand {
+        var modelPath: String? = nil
+        var mode: PronAlignMode = .exact
+        var inputs: [String] = []
+        var parsingOptions = true
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if parsingOptions && arg == "--" {
+                parsingOptions = false
+                index += 1
+                continue
+            }
+            if parsingOptions && arg.hasPrefix("-") {
+                switch arg {
+                case "--help", "-h":
+                    return .help
+                case "--model", "-m":
+                    modelPath = try nextValue(in: args, after: &index, option: arg)
+                case "--robust":
+                    mode = .robust
+                default:
+                    throw CLIArgumentError.unknownOption(arg)
+                }
+            } else {
+                inputs.append(arg)
+            }
+            index += 1
+        }
+
+        guard let resolvedModel = modelPath, resolvedModel.isEmpty != true else {
+            throw CLIArgumentError.missingRequiredOption("--model")
+        }
+        return .alignPron(
+            modelPath: resolvedModel,
+            mode: mode,
+            inputs: inputs
+        )
+    }
+
+    private static func parseConvertPron(_ args: [String]) throws -> CLICommand {
+        var modelPath: String? = nil
+        var mode: PronConvertMode = .tts
+        var inputs: [String] = []
+        var parsingOptions = true
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if parsingOptions && arg == "--" {
+                parsingOptions = false
+                index += 1
+                continue
+            }
+            if parsingOptions && arg.hasPrefix("-") {
+                switch arg {
+                case "--help", "-h":
+                    return .help
+                case "--model", "-m":
+                    modelPath = try nextValue(in: args, after: &index, option: arg)
+                case "--mode":
+                    let rawMode = try nextValue(in: args, after: &index, option: arg)
+                    guard let parsed = PronConvertMode(rawValue: rawMode) else {
+                        throw CLIArgumentError.invalidConvertMode(rawMode)
+                    }
+                    mode = parsed
+                default:
+                    throw CLIArgumentError.unknownOption(arg)
+                }
+            } else {
+                inputs.append(arg)
+            }
+            index += 1
+        }
+
+        guard let resolvedModel = modelPath, resolvedModel.isEmpty != true else {
+            throw CLIArgumentError.missingRequiredOption("--model")
+        }
+        return .convertPron(
+            modelPath: resolvedModel,
+            mode: mode,
+            inputs: inputs
+        )
+    }
+
     private static func parseDumpLattice(_ args: [String]) throws -> CLICommand {
         var modelPath: String? = nil
         var inputs: [String] = []
@@ -229,9 +337,11 @@ enum CLIArguments {
     static func usageText() -> String {
         """
         USAGE:
-          mecari-cli download [--tag <tag>] [--model <prons|readings|tenji|foreign-to-kana|all>] [--all] [--output <dir>]
-          mecari-cli analyze --model <path/to/model.bin> [--format <reading|katakana|mcorpus|tsv>] [text...]
+          mecari-cli download [--tag <tag>] [--model <prons|readings|tenji|prons-pitch|readings-pitch|foreign-to-kana|pron-aligner|all>] [--all] [--output <dir>]
+          mecari-cli analyze --model <path/to/model.bin> [--format <reading|katakana|mcorpus|ltsv|tsv>] [text...]
           mecari-cli transliterate --model <path/to/mecari_foreign_to_kana.bin> [word...]
+          mecari-cli align-pron --model <path/to/mecari_pron_aligner.bin> [--robust] [<surface>\\t<pron>...]
+          mecari-cli convert-pron --model <path/to/mecari_pron_aligner.bin> [--mode <tts|tenji|ha-to-wa|furigana>] [<surface>\\t<reading>...]
           mecari-cli dump-lattice --model <path/to/model.bin> [text...]
         """
     }

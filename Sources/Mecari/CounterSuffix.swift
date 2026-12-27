@@ -75,6 +75,37 @@ struct SuffixWordVerbalizer: Sendable {
         case default10
         case kilo
         case kaiFloor
+
+        func fbsName() -> String {
+            switch self {
+            case .none:
+                return "NONE"
+            case .default1:
+                return "DEFAULT_1"
+            case .default2:
+                return "DEFAULT_2"
+            case .default3:
+                return "DEFAULT_3"
+            case .default4:
+                return "DEFAULT_4"
+            case .default5:
+                return "DEFAULT_5"
+            case .default6:
+                return "DEFAULT_6"
+            case .default7:
+                return "DEFAULT_7"
+            case .default8:
+                return "DEFAULT_8"
+            case .default9:
+                return "DEFAULT_9"
+            case .default10:
+                return "DEFAULT_10"
+            case .kilo:
+                return "KILO"
+            case .kaiFloor:
+                return "KAI_FLOOR"
+            }
+        }
     }
 
     let words: [String: [String: Word]]
@@ -205,6 +236,19 @@ struct SuffixWordVerbalizer: Sendable {
 
     func isCounterSuffix(suffix: String, reading: String) -> Bool {
         lookupWord(suffix: suffix, reading: reading) != nil
+    }
+
+    func counterSuffixType(suffix: String, reading: String) -> String? {
+        if exceptionRules[suffix] != nil {
+            return suffix
+        }
+        guard let info = lookupWord(suffix: suffix, reading: reading) else {
+            return nil
+        }
+        if let unidic = info.unidicCategory {
+            return unidic
+        }
+        return Self.generalCategory(suffix: suffix, reading: reading).fbsName()
     }
 
     func verbalize(

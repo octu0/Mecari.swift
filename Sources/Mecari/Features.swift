@@ -407,14 +407,37 @@ struct FeatureExtractor: Sendable {
         let plusBytes = Self.utf8Slice("+")
         let sandhiTag = Self.utf8Slice("+S")
         if node.hasSemioticType() {
-            let semioticBytes = Self.utf8Slice(semioticTypeString(lattice, nodeId: nodeId))
+            let semioticStr = semioticTypeString(lattice, nodeId: nodeId)
+            let semioticBytes = Self.utf8Slice(semioticStr)
             emitContextWindow(focus: semioticBytes, into: &sink)
             emitContextWindow(focus: surface + plusBytes + semioticBytes, into: &sink)
             if node.attributes.contains(.counterSandhiNumber) {
                 emitContextWindow(focus: semioticBytes + sandhiTag, into: &sink)
                 emitContextWindow(focus: surface + plusBytes + semioticBytes + sandhiTag, into: &sink)
             }
+            if 3 <= version && text.urlTypes.isEmpty != true {
+                let urlType = text.urlTypes[text.skipWhitespaces(from: node.begin)]
+                if urlType != .none {
+                    let urlBytes = Self.utf8Slice(urlType.featureName())
+                    emitContextWindow(focus: semioticBytes + plusBytes + urlBytes, into: &sink)
+                    emitContextWindow(focus: surface + plusBytes + semioticBytes + plusBytes + urlBytes, into: &sink)
+                }
+            }
+            if pronBytes.isEmpty != true {
+                populateElectronicFeatures(
+                    identity: lattice.surface(of: nodeId) + "/" + pronConcat,
+                    in: lattice,
+                    nodeId: nodeId,
+                    into: &sink
+                )
+            }
             sink.addNamed(1.0, name: "S", args: [semioticBytes])
+            populateElectronicFeatures(
+                identity: semioticStr,
+                in: lattice,
+                nodeId: nodeId,
+                into: &sink
+            )
             if 1 <= version {
                 populateSalientContext(
                     in: lattice,
@@ -427,6 +450,14 @@ struct FeatureExtractor: Sendable {
         } else {
             let focus = if pronBytes.isEmpty != true { surface + plusBytes + pronBytes } else { surface }
             emitContextWindow(focus: focus, into: &sink)
+            if pronBytes.isEmpty != true {
+                populateElectronicFeatures(
+                    identity: lattice.surface(of: nodeId) + "/" + pronConcat,
+                    in: lattice,
+                    nodeId: nodeId,
+                    into: &sink
+                )
+            }
         }
 
         populateCounterSandhi(in: lattice, nodeId: nodeId, into: &sink)
@@ -603,6 +634,23 @@ struct FeatureExtractor: Sendable {
         }
     }
 
+    private func populateElectronicFeatures<Accumulator: FeatureAccumulating>(
+        identity: String,
+        in lattice: Lattice,
+        nodeId: Int,
+        into sink: inout Accumulator
+    ) {
+        let urlTypes = lattice.text.urlTypes
+        if urlTypes.isEmpty {
+            return
+        }
+        let pos = lattice.text.skipWhitespaces(from: lattice.nodes[nodeId].begin)
+        let type = urlTypes[pos]
+        if type != .none {
+            sink.addNamed(0.5, name: identity, args: [Self.utf8Slice(type.featureName())])
+        }
+    }
+
     private func populateLseqAswd<Accumulator: FeatureAccumulating>(
         in lattice: Lattice,
         nodeId: Int,
@@ -615,6 +663,12 @@ struct FeatureExtractor: Sendable {
         let tagString = if node.attributes.contains(.aswd) { "ASWD" } else { "LSEQ" }
         let tagBytes = Self.utf8Slice(tagString)
         sink.addWeight(1.0, key: Array(tagString.utf8))
+        populateElectronicFeatures(
+            identity: tagString,
+            in: lattice,
+            nodeId: nodeId,
+            into: &sink
+        )
 
         let surface = Array(lattice.surfaceBytes(of: nodeId))
         var vowels = 0

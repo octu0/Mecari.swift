@@ -116,10 +116,17 @@ enum MonetaryVerbalization {
         }
         return rawValue.split(separator: " ").map { token in
             let text = String(token)
-            let pron: String = if let underscore = text.firstIndex(of: "_") {
-                String(text[..<underscore])
-            } else {
-                text
+            guard let underscore = text.firstIndex(of: "_") else {
+                return VerbalPart.make(text, "")
+            }
+            let pron = String(text[..<underscore])
+            let accentText = text[text.index(after: underscore)...]
+            if let parsedAccent = UInt32(accentText), parsedAccent < 0xFF {
+                return VerbalPart.withAccent(
+                    pron,
+                    accent: UInt8(parsedAccent),
+                    spelling: ""
+                )
             }
             return VerbalPart.make(pron, "")
         }
@@ -234,7 +241,8 @@ enum MonetaryVerbalization {
         var sub = subunitParts(for: currency, countryType: countryType)
         if let firstSub = sub.first, out.isEmpty != true {
             if digits == [1] && firstSub.pron == "ぺんす" {
-                sub[0] = VerbalPart.make("ぺにー", "ペニー")
+                sub[0].pron = "ぺにー"
+                sub[0].spelling = "ペニー"
             }
             if firstSub.pron == "せん" || firstSub.pron == "せんと" {
                 let lastIndex = out.count - 1
@@ -651,7 +659,7 @@ extension Populator {
         }
         for option in moneyOptionsWithoutSubunits(amount: endAmount, symbol: symbolMatch.symbol) {
             if let tailParts = verbalizeMoneyOption(option, currency: symbolMatch.symbol.currency, amount: endAmount) {
-                let combined = headParts + [VerbalPart.make("から", "")] + tailParts
+                let combined = headParts + [VerbalPart.withAccent("から", accent: 0, spelling: "")] + tailParts
                 addOrUpdateSemiotic(option.semioticType, span: fullSpan, parts: combined)
             }
         }

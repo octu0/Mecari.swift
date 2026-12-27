@@ -38,7 +38,7 @@ func skipVarint(_ buffer: UnsafeRawBufferPointer, position: inout Int) throws {
     throw MecariError.invalidModelFormat("truncated varint")
 }
 
-/// Reads `width` bits (up to 57 bits) starting at `bitOffset`, least-significant bit first.
+/// Reads `width` bits (`0 <= width <= 64`) starting at `bitOffset`, least-significant bit first.
 @inline(__always)
 func readBits(_ buffer: UnsafeRawBufferPointer, bitOffset: Int, width: Int) -> UInt64 {
     if width == 0 {
@@ -51,9 +51,17 @@ func readBits(_ buffer: UnsafeRawBufferPointer, bitOffset: Int, width: Int) -> U
         let shift = UInt64(8 * (byteIndex - firstByte))
         window |= (UInt64(buffer[byteIndex]) << shift)
     }
-    let bitInByte = UInt64(bitOffset & 7)
+    let bitInByteInt = bitOffset & 7
+    var shifted = window >> UInt64(bitInByteInt)
+    if 64 < (bitInByteInt + width) && (firstByte + 8) < buffer.count {
+        let spillShift = UInt64(64 - bitInByteInt)
+        shifted |= (UInt64(buffer[firstByte + 8]) << spillShift)
+    }
+    if width == 64 {
+        return shifted
+    }
     let mask = (UInt64(1) << UInt64(width)) - 1
-    return (window >> bitInByte) & mask
+    return shifted & mask
 }
 
 /// Zero-copy Elias-Fano monotone integer sequence decoder (gloop layout v2+).
@@ -74,11 +82,11 @@ struct EliasFanoDecoder: @unchecked Sendable {
         let elementCount = Int(try readVarint(bytes, position: &position))
         let maximum = try readVarint(bytes, position: &position)
         let width = Int(try readVarint(bytes, position: &position))
-        guard 0 <= elementCount && 0 <= width && width <= 57 else {
+        guard 0 <= elementCount && 0 <= width && width <= 64 else {
             throw MecariError.invalidModelFormat("elias-fano header")
         }
 
-        let zeroBits = if elementCount == 0 { 0 } else { Int(maximum >> UInt64(width)) }
+        let zeroBits = if elementCount == 0 || width == 64 { 0 } else { Int(maximum >> UInt64(width)) }
         let totalHighBits = if elementCount == 0 { 0 } else { elementCount + zeroBits + 1 }
         let highByteCount = (totalHighBits + 7) / 8
         guard (position + highByteCount) <= bytes.count else {
@@ -95,7 +103,11 @@ struct EliasFanoDecoder: @unchecked Sendable {
         self.count = elementCount
         self.maxValue = maximum
         self.lowBitWidth = width
-        self.lowMask = if width == 0 { 0 } else { (UInt64(1) << UInt64(width)) - 1 }
+        self.lowMask = if width == 0 {
+            0
+        } else {
+            if width == 64 { UInt64.max } else { (UInt64(1) << UInt64(width)) - 1 }
+        }
         self.highBitSize = totalHighBits
         self.highBits = MarisaBitVector(
             units: highSlice,
@@ -108,27 +120,27 @@ struct EliasFanoDecoder: @unchecked Sendable {
     @inline(__always)
     func value(at index: Int) -> UInt64 {
         let oneBitPosition = highBits.select1(index)
-        let highPart = UInt64(oneBitPosition - index)
+        let highPart: UInt64 = if lowBitWidth == 64 {
+            0
+        } else {
+            UInt64(oneBitPosition - index) << UInt64(lowBitWidth)
+        }
         let lowPart = readBits(
             lowBytes,
             bitOffset: index * lowBitWidth,
             width: lowBitWidth
         )
-        return (highPart << UInt64(lowBitWidth)) | lowPart
+        return highPart | lowPart
     }
 
-    /// Finds `target` in the sorted 32-bit key sequence using `select0` to jump directly to its high-bit bucket.
+    /// Finds `target` in the sorted 64-bit key sequence using `select0` to jump directly to its high-bit bucket.
     @inline(__always)
-    func findUInt32(_ target: UInt32) -> Int? {
-        if count == 0 {
+    func findUInt64(_ target: UInt64) -> Int? {
+        if count == 0 || maxValue < target {
             return nil
         }
-        let target64 = UInt64(target)
-        if maxValue < target64 {
-            return nil
-        }
-        let targetHigh = Int(target64 >> UInt64(lowBitWidth))
-        let targetLow = target64 & lowMask
+        let targetHigh = if lowBitWidth == 64 { 0 } else { Int(target >> UInt64(lowBitWidth)) }
+        let targetLow = target & lowMask
 
         var bitPosition = 0
         var elementIndex = 0
@@ -156,6 +168,12 @@ struct EliasFanoDecoder: @unchecked Sendable {
         return nil
     }
 
+    /// Finds `target` in the sorted 32-bit key sequence using `select0` to jump directly to its high-bit bucket.
+    @inline(__always)
+    func findUInt32(_ target: UInt32) -> Int? {
+        findUInt64(UInt64(target))
+    }
+
     /// Materializes a small Elias-Fano sequence (such as vocabulary romaji offsets) into an array.
     static func decodeAll(_ bytes: UnsafeRawBufferPointer) throws -> [UInt64] {
         var position = 0
@@ -164,13 +182,13 @@ struct EliasFanoDecoder: @unchecked Sendable {
         let elementCount = Int(try readVarint(bytes, position: &position))
         let maximum = try readVarint(bytes, position: &position)
         let width = Int(try readVarint(bytes, position: &position))
-        guard 0 <= elementCount && 0 <= width && width <= 57 else {
+        guard 0 <= elementCount && 0 <= width && width <= 64 else {
             throw MecariError.invalidModelFormat("elias-fano header")
         }
         if elementCount == 0 {
             return []
         }
-        let zeroBits = Int(maximum >> UInt64(width))
+        let zeroBits = if width == 64 { 0 } else { Int(maximum >> UInt64(width)) }
         let highByteCount = (elementCount + zeroBits + 1 + 7) / 8
         let lowStart = position + highByteCount
         let requiredLowBytes = ((elementCount * width) + 7) / 8

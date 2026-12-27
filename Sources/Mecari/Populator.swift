@@ -26,6 +26,7 @@ struct Populator {
     let lexicon: Lexicon
     let suffixWords: SuffixWordVerbalizer?
     let money: MonetaryData?
+    let timeZoneData: TimeZoneData?
     let foreignToKana: ForeignToKana?
     var validBoundaries: [Bool]
     var semioticSpans: [(Int, Int)]
@@ -36,6 +37,7 @@ struct Populator {
         lexicon: Lexicon,
         suffixWords: SuffixWordVerbalizer?,
         money: MonetaryData?,
+        timeZoneData: TimeZoneData?,
         foreignToKana: ForeignToKana?
     ) {
         self.lattice = lattice
@@ -43,6 +45,7 @@ struct Populator {
         self.lexicon = lexicon
         self.suffixWords = suffixWords
         self.money = money
+        self.timeZoneData = timeZoneData
         self.foreignToKana = foreignToKana
         self.validBoundaries = []
         self.semioticSpans = []
@@ -71,8 +74,15 @@ struct Populator {
             NumericSpans.findAll(in: lattice.text)
         }
         populateNumbers(numericSpans)
-        if outputType != .tenji, let monetaryData = money {
-            populateMoney(monetaryData, spans: numericSpans)
+        if outputType != .tenji {
+            populateFractions(numericSpans)
+            populateRatios(numericSpans)
+            populateBasePrefixedDigits(numericSpans)
+            populateTimes(timeZoneData, spans: numericSpans)
+            populateDates(numericSpans)
+            if let monetaryData = money {
+                populateMoney(monetaryData, spans: numericSpans)
+            }
         }
         populateIterationMark()
     }
@@ -408,7 +418,19 @@ struct Populator {
         var transliterated = false
         if let ftk = foreignToKana,
            let prons = ftk.transliterate(lattice.surface(of: id)) {
-            lattice.nodes[id].parts = prons.map { PronPart.plain($0) }
+            lattice.nodes[id].parts = prons.map { pron in
+                let defaultAccent = JapaneseUtil.defaultForeignWordAccentType(pron)
+                let accents: [UInt8] = if defaultAccent <= 31 {
+                    [defaultAccent]
+                } else {
+                    []
+                }
+                return PronPart(
+                    pron: pron,
+                    accents: accents,
+                    spelling: ""
+                )
+            }
             lattice.nodes[id].attributes.insert(.aswd)
             transliterated = true
         }
@@ -452,8 +474,15 @@ struct Populator {
 
     mutating func populateLseq(_ id: Int) -> Bool {
         let surfaceBytes = Array(lattice.surfaceBytes(of: id))
-        if surfaceBytes.allSatisfy(Self.isAsciiAlpha) != true || Self.isLseqCandidate(surfaceBytes) != true {
+        if surfaceBytes.allSatisfy(Self.isAsciiAlpha) != true {
             return false
+        }
+        if Self.isLseqCandidate(surfaceBytes) != true {
+            let urlTypes = lattice.text.urlTypes
+            let surfaceBegin = lattice.nodes[id].surfaceBegin
+            if urlTypes.isEmpty || urlTypes[surfaceBegin] == .none {
+                return false
+            }
         }
         let existingParts = lattice.nodes[id].parts
         let targetId: Int

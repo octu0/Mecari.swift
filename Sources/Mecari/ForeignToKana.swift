@@ -29,15 +29,50 @@ struct ForeignToKana: @unchecked Sendable {
     static let maxConstrainedHypotheses = 1_000_000
     static let prefixBufferSize = 7
 
-    let indexer: FeatureIndexer
-    let vocabulary: MarisaTrie
-    let encodedRomaji: UnsafeRawBufferPointer
-    let offsets: [UInt64]
-    let romajiTable: [[UInt8]]
-    let numSpellings: Int
-    let edgeWeights: [Float]
+    struct G2PModel: @unchecked Sendable {
+        let indexer: FeatureIndexer
+        let vocabulary: MarisaTrie
+        let encodedRomaji: UnsafeRawBufferPointer
+        let offsets: [UInt64]
+        let romajiTable: [[UInt8]]
+        let numSpellings: Int
+        let edgeWeights: [Float]
+    }
+
+    let g2p: G2PModel?
     let latinSet: Set<UInt32>
     let latinTransform: StringTransform
+
+    private init(
+        g2p: G2PModel?,
+        latinSet: Set<UInt32>,
+        latinTransform: StringTransform
+    ) {
+        self.g2p = g2p
+        self.latinSet = latinSet
+        self.latinTransform = latinTransform
+    }
+
+    /// Creates a Romaji-and-ICU-Latin fallback transliterator when a model omits `ForeignToKanaModelData`.
+    static func withoutModelData() -> ForeignToKana {
+        var allowedScalars = Set<UInt32>()
+        for lowerCode in UInt32(0x61)...UInt32(0x7A) {
+            allowedScalars.insert(lowerCode)
+            allowedScalars.insert(lowerCode - 0x20)
+        }
+        allowedScalars.insert(0x27)
+        allowedScalars.insert(0x20)
+        let macronVowels = "āēīōūĀĒĪŌŪ"
+        for scalar in macronVowels.unicodeScalars {
+            allowedScalars.insert(scalar.value)
+        }
+        let pattern = "[a-zA-ZāēīōūĀĒĪŌŪ']"
+        return ForeignToKana(
+            g2p: nil,
+            latinSet: allowedScalars,
+            latinTransform: StringTransform(rawValue: "Latin; [^" + pattern + "] Latin-ASCII; Lower")
+        )
+    }
 
     init(table: FlatTable) throws {
         guard let indexerTable = table.nestedRoot(1),
@@ -98,13 +133,15 @@ struct ForeignToKana: @unchecked Sendable {
         supportedPattern += "]"
         allowedScalars.insert(0x20)
 
-        self.indexer = loadedIndexer
-        self.vocabulary = loadedVocabulary
-        self.encodedRomaji = encodedBytes
-        self.offsets = decodedOffsets
-        self.romajiTable = loadedRomajiTable
-        self.numSpellings = spellingCount
-        self.edgeWeights = computedEdgeWeights
+        self.g2p = G2PModel(
+            indexer: loadedIndexer,
+            vocabulary: loadedVocabulary,
+            encodedRomaji: encodedBytes,
+            offsets: decodedOffsets,
+            romajiTable: loadedRomajiTable,
+            numSpellings: spellingCount,
+            edgeWeights: computedEdgeWeights
+        )
         self.latinSet = allowedScalars
         self.latinTransform = StringTransform(rawValue: "Latin; [^" + supportedPattern + "] Latin-ASCII; Lower")
     }
@@ -128,6 +165,19 @@ struct ForeignToKana: @unchecked Sendable {
         if let directPron = RomajiToHiraganaPron.convert(input) {
             out.append(directPron)
             return true
+        }
+        if g2p == nil {
+            guard let latinWords = transliterateToLatin(input),
+                  latinWords.isEmpty != true else {
+                return false
+            }
+            for latinToken in latinWords where latinToken.isEmpty != true {
+                guard let romajiPron = RomajiToHiraganaPron.convert(latinToken) else {
+                    return false
+                }
+                out.append(romajiPron)
+            }
+            return out.isEmpty != true
         }
         for word in Self.splitWhitespaceTokens(input) {
             if let g2pPron = convertToken(word) {
@@ -267,15 +317,15 @@ struct ForeignToKana: @unchecked Sendable {
         return true
     }
 
-    private func romajiEntries(for graphemeId: Int) -> [[UInt8]] {
-        var cursor = Int(offsets[graphemeId + 0])
-        let end = Int(offsets[graphemeId + 1])
+    private static func romajiEntries(in g2pModel: G2PModel, for graphemeId: Int) -> [[UInt8]] {
+        var cursor = Int(g2pModel.offsets[graphemeId + 0])
+        let end = Int(g2pModel.offsets[graphemeId + 1])
         var entries: [[UInt8]] = []
         while cursor < end {
             var value: UInt32 = 0
             var shift: UInt32 = 0
             while true {
-                let byte = encodedRomaji[cursor]
+                let byte = g2pModel.encodedRomaji[cursor]
                 cursor += 1
                 value |= (UInt32(byte & 0x7F) << shift)
                 if byte < 0x80 {
@@ -283,7 +333,7 @@ struct ForeignToKana: @unchecked Sendable {
                 }
                 shift += 7
             }
-            entries.append(romajiTable[Int(value)])
+            entries.append(g2pModel.romajiTable[Int(value)])
         }
         return entries
     }
@@ -293,6 +343,9 @@ struct ForeignToKana: @unchecked Sendable {
     }
 
     func convertToken(_ token: String) -> String? {
+        guard let g2pModel = g2p else {
+            return nil
+        }
         let normalized = Self.normalizeToken(token)
         let clusters = normalized.map { Array(String($0).utf8) }
         if clusters.isEmpty {
@@ -305,7 +358,7 @@ struct ForeignToKana: @unchecked Sendable {
             graphemeToCodePoint.append(graphemeToCodePoint[graphemeToCodePoint.count - 1] + count)
         }
 
-        var lattice = G2PLattice(size: totalScalars, eosGid: numSpellings)
+        var lattice = G2PLattice(size: totalScalars, eosGid: g2pModel.numSpellings)
         let utf8Bytes = Array(normalized.utf8)
         var graphemeToByte = [0]
         for cluster in clusters {
@@ -314,26 +367,28 @@ struct ForeignToKana: @unchecked Sendable {
 
         populateG2PLattice(
             &lattice,
+            g2pModel: g2pModel,
             textBytes: utf8Bytes,
             graphemeToByte: graphemeToByte,
             graphemeToCodePoint: graphemeToCodePoint
         )
         scoreG2PNodes(
             &lattice,
+            g2pModel: g2pModel,
             textBytes: utf8Bytes,
             clusters: clusters,
             graphemeToByte: graphemeToByte,
             graphemeToCodePoint: graphemeToCodePoint
         )
 
-        guard let viterbiPath = decodeViterbi(&lattice) else {
+        guard let viterbiPath = decodeViterbi(&lattice, g2pModel: g2pModel) else {
             return nil
         }
         let joinedRomaji = viterbiPath.flatMap { lattice.nodes[$0].romaji }
         if let kana = RomajiToKana.convert(ArraySlice(joinedRomaji)) {
             return kana
         }
-        guard let constrainedPath = constrainedDecode(lattice) else {
+        guard let constrainedPath = constrainedDecode(lattice, g2pModel: g2pModel) else {
             return nil
         }
         let constrainedRomaji = constrainedPath.flatMap { lattice.nodes[$0].romaji }
@@ -342,6 +397,7 @@ struct ForeignToKana: @unchecked Sendable {
 
     private func populateG2PLattice(
         _ lattice: inout G2PLattice,
+        g2pModel: G2PModel,
         textBytes: [UInt8],
         graphemeToByte: [Int],
         graphemeToCodePoint: [Int]
@@ -354,13 +410,13 @@ struct ForeignToKana: @unchecked Sendable {
         for graphemeIndex in 0..<(graphemeToByte.count - 1) {
             let beginByte = graphemeToByte[graphemeIndex]
             let beginCp = graphemeToCodePoint[graphemeIndex]
-            let matches = textBytes[beginByte...].withUnsafeBytes { vocabulary.commonPrefixSearch($0) }
+            let matches = textBytes[beginByte...].withUnsafeBytes { g2pModel.vocabulary.commonPrefixSearch($0) }
             for (byteLength, graphemeId) in matches where 0 < byteLength {
                 guard let endGrapheme = byteToGrapheme[beginByte + byteLength] else {
                     continue
                 }
                 let endCp = graphemeToCodePoint[endGrapheme]
-                for romaji in romajiEntries(for: graphemeId) {
+                for romaji in Self.romajiEntries(in: g2pModel, for: graphemeId) {
                     if beginCp == 0 && romaji.first == UInt8(ascii: "-") {
                         continue
                     }
@@ -463,6 +519,7 @@ struct ForeignToKana: @unchecked Sendable {
 
     private func scoreG2PNodes(
         _ lattice: inout G2PLattice,
+        g2pModel: G2PModel,
         textBytes: [UInt8],
         clusters: [[UInt8]],
         graphemeToByte: [Int],
@@ -493,7 +550,7 @@ struct ForeignToKana: @unchecked Sendable {
             let node = lattice.nodes[nodeId]
             let beginG = codePointToGrapheme[node.begin]
             let endG = codePointToGrapheme[node.end]
-            var accumulator = FeatureScoreAccumulator(indexer: indexer)
+            var accumulator = FeatureScoreAccumulator(indexer: g2pModel.indexer)
 
             func addG2PFeature(_ name: String, parts: [ArraySlice<UInt8>]) {
                 var key = Array(name.utf8)
@@ -653,12 +710,21 @@ struct ForeignToKana: @unchecked Sendable {
     // MARK: Viterbi and A* Constrained Search
 
     @inline(__always)
-    private func edgeScore(_ lattice: G2PLattice, from leftId: Int, to rightId: Int) -> Float {
-        let edgeOffset = (lattice.nodes[leftId].gid * (numSpellings + 1)) + lattice.nodes[rightId].gid
-        return lattice.nodes[rightId].score + edgeWeights[edgeOffset]
+    private static func edgeScore(
+        _ lattice: G2PLattice,
+        g2pModel: G2PModel,
+        from leftId: Int,
+        to rightId: Int
+    ) -> Float {
+        let edgeOffset = (lattice.nodes[leftId].gid * (g2pModel.numSpellings + 1)) + lattice.nodes[rightId].gid
+        return lattice.nodes[rightId].score + g2pModel.edgeWeights[edgeOffset]
     }
 
-    private func selectBestPredecessor(_ lattice: inout G2PLattice, for rightId: Int) {
+    private func selectBestPredecessor(
+        _ lattice: inout G2PLattice,
+        g2pModel: G2PModel,
+        for rightId: Int
+    ) {
         lattice.nodes[rightId].prev = nil
         var bestPredecessor: Int? = nil
         var bestScore: Float = 0
@@ -666,7 +732,12 @@ struct ForeignToKana: @unchecked Sendable {
             if lattice.hasEdge(from: leftId, to: rightId) != true || lattice.isReachableFromBos(leftId) != true {
                 continue
             }
-            let candidate = lattice.nodes[leftId].backtrace + edgeScore(lattice, from: leftId, to: rightId)
+            let candidate = lattice.nodes[leftId].backtrace + Self.edgeScore(
+                lattice,
+                g2pModel: g2pModel,
+                from: leftId,
+                to: rightId
+            )
             if bestPredecessor == nil || bestScore < candidate {
                 bestPredecessor = leftId
                 bestScore = candidate
@@ -678,13 +749,13 @@ struct ForeignToKana: @unchecked Sendable {
         }
     }
 
-    private func decodeViterbi(_ lattice: inout G2PLattice) -> [Int]? {
+    private func decodeViterbi(_ lattice: inout G2PLattice, g2pModel: G2PModel) -> [Int]? {
         for endPos in 0...lattice.size {
             for rightId in lattice.endNodes[endPos] where rightId != G2PLattice.bos {
-                selectBestPredecessor(&lattice, for: rightId)
+                selectBestPredecessor(&lattice, g2pModel: g2pModel, for: rightId)
             }
         }
-        selectBestPredecessor(&lattice, for: G2PLattice.eos)
+        selectBestPredecessor(&lattice, g2pModel: g2pModel, for: G2PLattice.eos)
 
         var reversedPath: [Int] = []
         var cursor = lattice.nodes[G2PLattice.eos].prev
@@ -821,7 +892,7 @@ struct ForeignToKana: @unchecked Sendable {
         }
     }
 
-    private func constrainedDecode(_ lattice: G2PLattice) -> [Int]? {
+    private func constrainedDecode(_ lattice: G2PLattice, g2pModel: G2PModel) -> [Int]? {
         let unreachable = computeUnreachableNodes(lattice)
         if unreachable.contains(G2PLattice.eos) || lattice.nodes[G2PLattice.eos].prev == nil {
             return nil
@@ -877,7 +948,12 @@ struct ForeignToKana: @unchecked Sendable {
                 if closed.contains(SearchState(node: leftId, prefix: nextPrefix)) {
                     continue
                 }
-                let gx = edgeScore(lattice, from: leftId, to: top.node) + top.gx
+                let gx = Self.edgeScore(
+                    lattice,
+                    g2pModel: g2pModel,
+                    from: leftId,
+                    to: top.node
+                ) + top.gx
                 let fx = lattice.nodes[leftId].backtrace + gx
                 let newIndex = arena.count
                 arena.append(

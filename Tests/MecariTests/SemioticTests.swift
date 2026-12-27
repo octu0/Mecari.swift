@@ -14,6 +14,7 @@ struct SemioticTests {
             lexicon: lexicon,
             suffixWords: nil,
             money: nil,
+            timeZoneData: nil,
             foreignToKana: nil
         )
     }

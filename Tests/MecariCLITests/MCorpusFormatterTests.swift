@@ -35,5 +35,32 @@ struct MCorpusFormatterTests {
             MCorpusFormatter.format(tokens, as: .mcorpus)
                 == "東京{とーきょー}\\{1\\} [へ]{え }"
         )
+
+        let accentedTokens: [MecariToken] = [
+            MecariToken(
+                surface: "東京",
+                subwords: [
+                    MecariSubword(pronunciation: "とー", pitchAccent: MecariPitchAccent(phraseStart: true, downPitchMora: 0)),
+                    MecariSubword(pronunciation: "きょー", pitchAccent: MecariPitchAccent(phraseStart: false, downPitchMora: 1))
+                ],
+                hasPrecedingSpace: false
+            ),
+            MecariToken(
+                surface: "へ",
+                subwords: [
+                    MecariSubword(pronunciation: "え", pitchAccent: MecariPitchAccent(phraseStart: false, downPitchMora: 0))
+                ],
+                hasPrecedingSpace: true
+            )
+        ]
+
+        #expect(
+            MCorpusFormatter.format(accentedTokens, as: .mcorpus)
+                == "東京(^とー きょ!ー) へ(え)"
+        )
+        #expect(
+            MCorpusFormatter.format(accentedTokens, as: .ltsv)
+                == "surface:東京\tpron:^とー >きょ!ー\nsurface:へ\tpron:>え\thas_preceding_space:true\n"
+        )
     }
 }
