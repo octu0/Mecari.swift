@@ -110,4 +110,51 @@ struct PronConverterTests {
             )
         }
     }
+
+    // Verifies sequential in-place long-vowel rewrites, non-Hiragana slot restoration, separator/prefix `は->わ` fast paths, and Katakana/choonpu furigana merging.
+    @Test
+    func preservesSequentialLongVowelsNonHiraganaSlotsAndSeparatorFastPaths() throws {
+        #expect(PronConverter.heuristicToPronunciation("えいい") == "えーー")
+        #expect(PronConverter.heuristicToTenjiReading("えいい") == "えいい")
+        #expect(PronConverter.heuristicToPronunciation("ヲヂヅヰヱ") == "おじずいえ")
+        #expect(PronConverter.heuristicToTenjiReading("ヺおう") == "をおー")
+
+        let fbBytes = Self.buildConverterAlignerBytes()
+        try fbBytes.withUnsafeBytes { raw in
+            let aligner = try PronAlignerModel(bytes: raw)
+
+            #expect(
+                PronConverter.toPronunciation(
+                    surface: "東京",
+                    reading: "とう・きょう",
+                    aligner: aligner
+                ) == "とー・きょー"
+            )
+            #expect(
+                PronConverter.heuristicallyReplaceHaWithWa(
+                    surface: "この・話 は 行く",
+                    reading: "このはなしはいく",
+                    aligner: aligner
+                ) == "このはなしわいく"
+            )
+            #expect(
+                PronConverter.heuristicallyReplaceHaWithWa(
+                    surface: "99は行く",
+                    reading: "ないんてぃないんはいく",
+                    aligner: aligner
+                ) == "ないんてぃないんわいく"
+            )
+
+            let katakanaSpans = PronConverter.alignFuriganaSpans(
+                surface: "ーコノ",
+                pronunciation: "ーこの",
+                aligner: aligner
+            )
+            #expect(
+                katakanaSpans == [
+                    FuriganaSpan(surface: "ーコノ", pronunciation: "ーこの", isTrivial: true)
+                ]
+            )
+        }
+    }
 }

@@ -72,4 +72,119 @@ struct ForeignToKanaTests {
             try ForeignToKanaModel(modelPath: invalidURL.path)
         }
     }
+
+    // Verifies 8-byte register FarmHash parity, radix-sorted Elias-Fano edge-weight sweep parity against direct lookup, SIMD16 ASCII normalization, and >8-byte InlineRomaji8 overflow.
+    @Test
+    func matchesRegisterFarmHashAndRadixSweepEdgeWeights() throws {
+        let sampleValues: [UInt32] = [0, 1, 17, 458, 459, 65_535, 0x1234_5678, UInt32.max]
+        for highVal in sampleValues {
+            for lowVal in sampleValues {
+                let combined = (UInt64(highVal) << 32) | UInt64(lowVal)
+                let expected = withUnsafeBytes(of: combined.littleEndian) { raw in
+                    FarmHash.hash32(raw)
+                }
+                let actual = ForeignToKana.hash32Pair8LE(
+                    low32: lowVal,
+                    high32: highVal
+                )
+                #expect(actual == expected)
+            }
+        }
+
+        let spellingCount = 40
+        let dimension = spellingCount + 1
+        var codebook = [Float](repeating: 0, count: 256)
+        var hashedEntries: [(UInt32, UInt8)] = []
+        var codeIdx: UInt8 = 1
+        for step in 0..<80 {
+            let leftID = (step * 7) % dimension
+            let rightID = (step * 11 + 3) % dimension
+            let fp = ForeignToKana.hash32Pair8LE(
+                low32: UInt32(rightID + spellingCount),
+                high32: UInt32(leftID + spellingCount)
+            )
+            let weight = Float(step + 1) * 0.25
+            codebook[Int(codeIdx)] = weight
+            hashedEntries.append((fp, codeIdx))
+            codeIdx += 1
+        }
+        // Include extra synthetic fingerprints sharing upper bits so multi-element buckets are exercised.
+        if let firstFP = hashedEntries.first?.0 {
+            let sameBucketFP = (firstFP & 0xFFFC_0000) | ((firstFP &+ 7) & 0x0003_FFFF)
+            codebook[Int(codeIdx)] = 19.5
+            hashedEntries.append((sameBucketFP, codeIdx))
+        }
+        hashedEntries.sort { $0.0 < $1.0 }
+
+        var uniqueFPs: [UInt64] = []
+        var weightIndices: [UInt8] = []
+        for (fp, cIdx) in hashedEntries {
+            let fp64 = UInt64(fp)
+            if uniqueFPs.last == fp64 {
+                weightIndices[weightIndices.count - 1] = cIdx
+            } else {
+                uniqueFPs.append(fp64)
+                weightIndices.append(cIdx)
+            }
+        }
+
+        let efBytes = TestBinaryBuilders.encodeEliasFano(
+            uniqueFPs,
+            lowBitWidth: 18
+        )
+        var builder = TestFlatBufferBuilder()
+        let keysVec = builder.writeBytesVector(efBytes, alignment: 8)
+        let codebookVec = builder.writeFloatsVector(codebook)
+        let indicesVec = builder.writeBytesVector(weightIndices, alignment: 4)
+        let weightsTable = builder.writeTable([
+            .offset(codebookVec),
+            .offset(indicesVec)
+        ])
+        let indexerRoot = builder.writeTable([
+            .offset(keysVec),
+            .uint8(2),
+            .offset(weightsTable),
+            .uint8(0)
+        ])
+        let indexerFlatBytes = builder.finish(
+            rootTableOffset: indexerRoot,
+            identifier: "FID0"
+        )
+
+        try indexerFlatBytes.withUnsafeBytes { raw in
+            let rootTable = FlatTable.root(of: raw)
+            let indexer = try FeatureIndexer(table: rootTable)
+            guard let keyBytes = rootTable.bytes(0) else {
+                Issue.record("missing keyBytes")
+                return
+            }
+            let direct = ForeignToKana.computeEdgeWeightsDirect(
+                dimension: dimension,
+                spellingCount: spellingCount,
+                indexer: indexer
+            )
+            let swept = try ForeignToKana.computeEdgeWeightsRadixSweep(
+                dimension: dimension,
+                spellingCount: spellingCount,
+                indexer: indexer,
+                keyBytes: keyBytes
+            )
+            #expect(swept == direct)
+            #expect(swept.contains { $0 != 0 })
+        }
+
+        let longTokenFTK = try TestBinaryBuilders.encodeForeignToKanaFlatBuffer(
+            vocabularyEntries: [
+                ("internationalization", ["intanashonarize-shon."])
+            ],
+            stringFeatures: [
+                ("G(0,0)=[internationalization|intanashonarize-shon.]", 5.0)
+            ],
+            edgeFeatures: []
+        )
+        try longTokenFTK.withUnsafeBytes { raw in
+            let engine = try ForeignToKana(table: FlatTable.root(of: raw))
+            #expect(engine.convertToken("InTeRnAtIoNaLiZaTiOn") == "いんたなしょなりぜーしょん")
+        }
+    }
 }

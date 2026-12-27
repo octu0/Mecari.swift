@@ -58,4 +58,40 @@ struct PronAlignerTests {
             #expect(adjacentUnknowns.cost == PronAlignerModel.unalignedCost)
         }
     }
+
+    // Verifies on-demand scalar boundary slicing across multi-character pairs, empty spans, and out-of-bounds indices.
+    @Test
+    func slicesPronunciationOnDemandAtExactScalarBoundaries() throws {
+        let fbBytes = Self.buildSampleAlignerBytes()
+        try fbBytes.withUnsafeBytes { raw in
+            let model = try PronAlignerModel(bytes: raw)
+
+            let emptyAligned = model.align(surface: "", pronunciation: "")
+            #expect(emptyAligned.pairs.isEmpty)
+            #expect(emptyAligned.cost == 0)
+            #expect(emptyAligned.slicePronunciation(characterBegin: 0, characterEnd: 0) == "")
+            #expect(emptyAligned.slicePronunciation(characterBegin: 0, characterEnd: 1) == "")
+
+            let mismatchedEmpty = model.align(surface: "", pronunciation: "とう")
+            #expect(mismatchedEmpty.cost == PronAlignerModel.unalignedCost)
+
+            let multiCharResult = PronAlignmentResult(
+                pairs: [
+                    PronAlignmentPair(surface: "東京", pronunciation: "とうきょう"),
+                    PronAlignmentPair(surface: "", pronunciation: "っ"),
+                    PronAlignmentPair(surface: "大学", pronunciation: "だいがく")
+                ],
+                cost: 25
+            )
+            #expect(multiCharResult.slicePronunciation(characterBegin: 0, characterEnd: 2) == "とうきょう")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 2, characterEnd: 4) == "だいがく")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 0, characterEnd: 4) == "とうきょうっだいがく")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 0, characterEnd: 1) == "")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 1, characterEnd: 2) == "")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 1, characterEnd: 4) == "")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 2, characterEnd: 2) == "")
+            #expect(multiCharResult.slicePronunciation(characterBegin: -1, characterEnd: 2) == "")
+            #expect(multiCharResult.slicePronunciation(characterBegin: 0, characterEnd: 5) == "")
+        }
+    }
 }

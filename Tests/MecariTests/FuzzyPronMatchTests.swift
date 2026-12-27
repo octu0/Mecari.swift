@@ -27,4 +27,16 @@ struct FuzzyPronMatchTests {
         )
         #expect(prefixBytes == 15)
     }
+
+    // Verifies empty-string rejection, identical-string equivalence, and UTF-8 pointer entry points across flat CSR trie lookups.
+    @Test
+    func handlesEmptyIdenticalAndAmbiguousPrefixMatches() {
+        #expect(FuzzyPronMatch.isEquivalent("", "") != true)
+        #expect(FuzzyPronMatch.isEquivalent("とうきょう", "") != true)
+        #expect(FuzzyPronMatch.isEquivalent("", "とうきょう") != true)
+        #expect(FuzzyPronMatch.isEquivalent("とうきょう", "とうきょう"))
+        #expect(FuzzyPronMatch.startsWithConsumedBytes(text: "", prefix: "あ") == nil)
+        #expect(FuzzyPronMatch.startsWithConsumedBytes(text: "あ", prefix: "") == nil)
+        #expect(FuzzyPronMatch.startsWithConsumedBytes(text: "きおくをふうかさせる", prefix: "きおくおふーか") == 21)
+    }
 }
