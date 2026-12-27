@@ -41,4 +41,35 @@ struct LatticeTests {
         #expect(lattice.beginNodes[1].isEmpty)
         #expect(lattice.decode().isEmpty)
     }
+
+    // Ensures bulk UTF-8 copy, 16-byte SIMD ASCII fast path, and 2/3/4-byte scalar decoding match reference scalar offsets and properties.
+    @Test
+    func decodesMixedWidthUTF8AndLongASCIIRunsVerbatim() {
+        let empty = MecariText("")
+        #expect(empty.count() == 0)
+        #expect(empty.offsets == [0])
+        #expect(empty.categories == [CharCategory.other])
+        #expect(empty.urlTypes.isEmpty)
+
+        let sample = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 café Ω 東京 😀 test"
+        let indexed = MecariText(sample)
+        let expectedScalars = Array(sample.unicodeScalars)
+        #expect(indexed.count() == expectedScalars.count)
+        #expect(indexed.utf8 == Array(sample.utf8))
+        #expect(indexed.offsets.count == (expectedScalars.count + 1))
+        #expect(indexed.categories.count == (expectedScalars.count + 1))
+
+        var expectedOffset = 0
+        for index in 0..<expectedScalars.count {
+            let scalar = expectedScalars[index]
+            let expectedProp = UnicodeTable.propertiesOfScalar(scalar)
+            #expect(indexed.scalars[index] == scalar.value)
+            #expect(indexed.offsets[index] == expectedOffset)
+            #expect(indexed.properties[index] == expectedProp)
+            #expect(indexed.categories[index] == expectedProp.featureCategory())
+            expectedOffset += scalar.utf8.count
+        }
+        #expect(indexed.offsets[expectedScalars.count] == indexed.utf8.count)
+        #expect(indexed.categories[expectedScalars.count] == CharCategory.other)
+    }
 }

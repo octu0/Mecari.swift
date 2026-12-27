@@ -4,6 +4,7 @@
 enum FarmHash {
     private static let c1: UInt32 = 0xCC9E_2D51
     private static let c2: UInt32 = 0x1B87_3593
+    private static let emptyHash32: UInt32 = 0xDC56_D17A
 
     @inline(__always)
     private static func rotateRight(_ value: UInt32, by shift: UInt32) -> UInt32 {
@@ -41,12 +42,24 @@ enum FarmHash {
     @inline(__always)
     static func hash32(_ bytes: UnsafeRawBufferPointer) -> UInt32 {
         let count = bytes.count
+        guard 0 < count, let base = bytes.baseAddress else {
+            return emptyHash32
+        }
+        return hash32Ptr(base, count: count)
+    }
+
+    @inline(__always)
+    static func hash32Ptr(_ base: UnsafeRawPointer, count: Int) -> UInt32 {
         if count <= 4 {
             var b: UInt32 = 0
             var c: UInt32 = 9
             for index in 0..<count {
                 // farmhashmk sign-extends each char byte when built without unsigned-char override inside farmhash.
-                let signedByte = UInt32(bitPattern: Int32(Int8(bitPattern: bytes[index])))
+                let rawByte = base.load(
+                    fromByteOffset: index,
+                    as: UInt8.self
+                )
+                let signedByte = UInt32(bitPattern: Int32(Int8(bitPattern: rawByte)))
                 b = (b &* c1) &+ signedByte
                 c ^= b
             }
@@ -57,18 +70,18 @@ enum FarmHash {
             var b = UInt32(count) &* 5
             var c: UInt32 = 9
             let d = b
-            a &+= readUInt32LE(bytes, at: 0)
-            b &+= readUInt32LE(bytes, at: count - 4)
-            c &+= readUInt32LE(bytes, at: (count >> 1) & 4)
+            a &+= uncheckedLoadUInt32LE(base, at: 0)
+            b &+= uncheckedLoadUInt32LE(base, at: count - 4)
+            c &+= uncheckedLoadUInt32LE(base, at: (count >> 1) & 4)
             return fmix(mur(c, mur(b, mur(a, d))))
         }
         if count <= 24 {
-            var a = readUInt32LE(bytes, at: (count >> 1) - 4)
-            let b = readUInt32LE(bytes, at: 4)
-            let c = readUInt32LE(bytes, at: count - 8)
-            let d = readUInt32LE(bytes, at: count >> 1)
-            let e = readUInt32LE(bytes, at: 0)
-            let f = readUInt32LE(bytes, at: count - 4)
+            var a = uncheckedLoadUInt32LE(base, at: (count >> 1) - 4)
+            let b = uncheckedLoadUInt32LE(base, at: 4)
+            let c = uncheckedLoadUInt32LE(base, at: count - 8)
+            let d = uncheckedLoadUInt32LE(base, at: count >> 1)
+            let e = uncheckedLoadUInt32LE(base, at: 0)
+            let f = uncheckedLoadUInt32LE(base, at: count - 4)
             var h = (d &* c1) &+ UInt32(count)
             a = rotateRight(a, by: 12) &+ f
             h = mur(c, h) &+ a
@@ -78,21 +91,20 @@ enum FarmHash {
             h = mur(b, h) &+ a
             return fmix(h)
         }
-        return hash32Long(bytes)
+        return hash32Long(base, count: count)
     }
 
     @inline(never)
-    private static func hash32Long(_ bytes: UnsafeRawBufferPointer) -> UInt32 {
-        let count = bytes.count
+    private static func hash32Long(_ base: UnsafeRawPointer, count: Int) -> UInt32 {
         var h = UInt32(truncatingIfNeeded: count)
         var g = c1 &* UInt32(truncatingIfNeeded: count)
         var f = g
 
-        let a0 = premix(readUInt32LE(bytes, at: count - 4))
-        let a1 = premix(readUInt32LE(bytes, at: count - 8))
-        let a2 = premix(readUInt32LE(bytes, at: count - 16))
-        let a3 = premix(readUInt32LE(bytes, at: count - 12))
-        let a4 = premix(readUInt32LE(bytes, at: count - 20))
+        let a0 = premix(uncheckedLoadUInt32LE(base, at: count - 4))
+        let a1 = premix(uncheckedLoadUInt32LE(base, at: count - 8))
+        let a2 = premix(uncheckedLoadUInt32LE(base, at: count - 16))
+        let a3 = premix(uncheckedLoadUInt32LE(base, at: count - 12))
+        let a4 = premix(uncheckedLoadUInt32LE(base, at: count - 20))
 
         h ^= a0
         h = rotateRight(h, by: 19)
@@ -114,11 +126,11 @@ enum FarmHash {
         var remainingBlocks = (count - 1) / 20
         var offset = 0
         while 0 < remainingBlocks {
-            let a = readUInt32LE(bytes, at: offset + 0)
-            let b = readUInt32LE(bytes, at: offset + 4)
-            let c = readUInt32LE(bytes, at: offset + 8)
-            let d = readUInt32LE(bytes, at: offset + 12)
-            let e = readUInt32LE(bytes, at: offset + 16)
+            let a = uncheckedLoadUInt32LE(base, at: offset + 0)
+            let b = uncheckedLoadUInt32LE(base, at: offset + 4)
+            let c = uncheckedLoadUInt32LE(base, at: offset + 8)
+            let d = uncheckedLoadUInt32LE(base, at: offset + 12)
+            let e = uncheckedLoadUInt32LE(base, at: offset + 16)
             h &+= a
             g &+= b
             f &+= c
@@ -162,7 +174,11 @@ enum FarmHash {
     static func hash32String(_ text: String) -> UInt32 {
         var copy = text
         return copy.withUTF8 { utf8Buffer in
-            hash32(UnsafeRawBufferPointer(utf8Buffer))
+            let count = utf8Buffer.count
+            guard 0 < count, let base = utf8Buffer.baseAddress else {
+                return emptyHash32
+            }
+            return hash32Ptr(UnsafeRawPointer(base), count: count)
         }
     }
 
@@ -197,15 +213,15 @@ enum FarmHash {
 
     @inline(__always)
     private static func weakHashLen32WithSeeds(
-        _ bytes: UnsafeRawBufferPointer,
+        _ base: UnsafeRawPointer,
         at offset: Int,
         a aIn: UInt64,
         b bIn: UInt64
     ) -> (UInt64, UInt64) {
-        let w = readUInt64LE(bytes, at: offset + 0)
-        let x = readUInt64LE(bytes, at: offset + 8)
-        let y = readUInt64LE(bytes, at: offset + 16)
-        let z = readUInt64LE(bytes, at: offset + 24)
+        let w = uncheckedLoadUInt64LE(base, at: offset + 0)
+        let x = uncheckedLoadUInt64LE(base, at: offset + 8)
+        let y = uncheckedLoadUInt64LE(base, at: offset + 16)
+        let z = uncheckedLoadUInt64LE(base, at: offset + 24)
         var a = aIn &+ w
         var b = rotateRight64(bIn &+ a &+ z, by: 21)
         let c = a
@@ -216,26 +232,25 @@ enum FarmHash {
     }
 
     @inline(__always)
-    private static func hashLen0to16(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
-        let count = bytes.count
+    private static func hashLen0to16(_ base: UnsafeRawPointer, count: Int) -> UInt64 {
         if 8 <= count {
             let mul = k2 &+ (UInt64(count) &* 2)
-            let a = readUInt64LE(bytes, at: 0) &+ k2
-            let b = readUInt64LE(bytes, at: count - 8)
+            let a = uncheckedLoadUInt64LE(base, at: 0) &+ k2
+            let b = uncheckedLoadUInt64LE(base, at: count - 8)
             let c = (rotateRight64(b, by: 37) &* mul) &+ a
             let d = (rotateRight64(a, by: 25) &+ b) &* mul
             return hashLen16(c, d, mul: mul)
         }
         if 4 <= count {
             let mul = k2 &+ (UInt64(count) &* 2)
-            let a = UInt64(readUInt32LE(bytes, at: 0))
-            let b = UInt64(readUInt32LE(bytes, at: count - 4))
+            let a = UInt64(uncheckedLoadUInt32LE(base, at: 0))
+            let b = UInt64(uncheckedLoadUInt32LE(base, at: count - 4))
             return hashLen16(UInt64(count) &+ (a << 3), b, mul: mul)
         }
         if 0 < count {
-            let a = bytes[0]
-            let b = bytes[count >> 1]
-            let c = bytes[count - 1]
+            let a = base.load(fromByteOffset: 0, as: UInt8.self)
+            let b = base.load(fromByteOffset: count >> 1, as: UInt8.self)
+            let c = base.load(fromByteOffset: count - 1, as: UInt8.self)
             let y = UInt32(a) &+ (UInt32(b) << 8)
             let z = UInt32(count) &+ (UInt32(c) << 2)
             return shiftMix64((UInt64(y) &* k2) ^ (UInt64(z) &* k0)) &* k2
@@ -244,13 +259,12 @@ enum FarmHash {
     }
 
     @inline(__always)
-    private static func hashLen17to32(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
-        let count = bytes.count
+    private static func hashLen17to32(_ base: UnsafeRawPointer, count: Int) -> UInt64 {
         let mul = k2 &+ (UInt64(count) &* 2)
-        let a = readUInt64LE(bytes, at: 0) &* k1
-        let b = readUInt64LE(bytes, at: 8)
-        let c = readUInt64LE(bytes, at: count - 8) &* mul
-        let d = readUInt64LE(bytes, at: count - 16) &* k2
+        let a = uncheckedLoadUInt64LE(base, at: 0) &* k1
+        let b = uncheckedLoadUInt64LE(base, at: 8)
+        let c = uncheckedLoadUInt64LE(base, at: count - 8) &* mul
+        let d = uncheckedLoadUInt64LE(base, at: count - 16) &* k2
         return hashLen16(
             rotateRight64(a &+ b, by: 43) &+ rotateRight64(c, by: 30) &+ d,
             a &+ rotateRight64(b &+ k2, by: 18) &+ c,
@@ -259,19 +273,18 @@ enum FarmHash {
     }
 
     @inline(__always)
-    private static func hashLen33to64(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
-        let count = bytes.count
+    private static func hashLen33to64(_ base: UnsafeRawPointer, count: Int) -> UInt64 {
         let mul = k2 &+ (UInt64(count) &* 2)
-        let a = readUInt64LE(bytes, at: 0) &* k2
-        let b = readUInt64LE(bytes, at: 8)
-        let c = readUInt64LE(bytes, at: count - 8) &* mul
-        let d = readUInt64LE(bytes, at: count - 16) &* k2
+        let a = uncheckedLoadUInt64LE(base, at: 0) &* k2
+        let b = uncheckedLoadUInt64LE(base, at: 8)
+        let c = uncheckedLoadUInt64LE(base, at: count - 8) &* mul
+        let d = uncheckedLoadUInt64LE(base, at: count - 16) &* k2
         let y = rotateRight64(a &+ b, by: 43) &+ rotateRight64(c, by: 30) &+ d
         let z = hashLen16(y, a &+ rotateRight64(b &+ k2, by: 18) &+ c, mul: mul)
-        let e = readUInt64LE(bytes, at: 16) &* mul
-        let f = readUInt64LE(bytes, at: 24)
-        let g = (y &+ readUInt64LE(bytes, at: count - 32)) &* mul
-        let h = (z &+ readUInt64LE(bytes, at: count - 24)) &* mul
+        let e = uncheckedLoadUInt64LE(base, at: 16) &* mul
+        let f = uncheckedLoadUInt64LE(base, at: 24)
+        let g = (y &+ uncheckedLoadUInt64LE(base, at: count - 32)) &* mul
+        let h = (z &+ uncheckedLoadUInt64LE(base, at: count - 24)) &* mul
         return hashLen16(
             rotateRight64(e &+ f, by: 43) &+ rotateRight64(g, by: 30) &+ h,
             e &+ rotateRight64(f &+ a, by: 18) &+ g,
@@ -279,46 +292,54 @@ enum FarmHash {
         )
     }
 
+    @inline(__always)
     static func hash64(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
         let count = bytes.count
+        guard 0 < count, let base = bytes.baseAddress else {
+            return k2
+        }
+        return hash64Ptr(base, count: count)
+    }
+
+    @inline(__always)
+    static func hash64Ptr(_ base: UnsafeRawPointer, count: Int) -> UInt64 {
         if count <= 32 {
             if count <= 16 {
-                return hashLen0to16(bytes)
+                return hashLen0to16(base, count: count)
             }
-            return hashLen17to32(bytes)
+            return hashLen17to32(base, count: count)
         }
         if count <= 64 {
-            return hashLen33to64(bytes)
+            return hashLen33to64(base, count: count)
         }
-        return hash64Long(bytes)
+        return hash64Long(base, count: count)
     }
 
     @inline(never)
-    private static func hash64Long(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
-        let count = bytes.count
+    private static func hash64Long(_ base: UnsafeRawPointer, count: Int) -> UInt64 {
         let seed: UInt64 = 81
         var x = seed
         var y = (seed &* k1) &+ 113
         var z = shiftMix64((y &* k2) &+ 113) &* k2
         var v: (UInt64, UInt64) = (0, 0)
         var w: (UInt64, UInt64) = (0, 0)
-        x = (x &* k2) &+ readUInt64LE(bytes, at: 0)
+        x = (x &* k2) &+ uncheckedLoadUInt64LE(base, at: 0)
 
         let endOffset = ((count - 1) / 64) * 64
         let last64Offset = endOffset + ((count - 1) & 63) - 63
         var offset = 0
         repeat {
-            x = rotateRight64(x &+ y &+ v.0 &+ readUInt64LE(bytes, at: offset + 8), by: 37) &* k1
-            y = rotateRight64(y &+ v.1 &+ readUInt64LE(bytes, at: offset + 48), by: 42) &* k1
+            x = rotateRight64(x &+ y &+ v.0 &+ uncheckedLoadUInt64LE(base, at: offset + 8), by: 37) &* k1
+            y = rotateRight64(y &+ v.1 &+ uncheckedLoadUInt64LE(base, at: offset + 48), by: 42) &* k1
             x ^= w.1
-            y &+= v.0 &+ readUInt64LE(bytes, at: offset + 40)
+            y &+= v.0 &+ uncheckedLoadUInt64LE(base, at: offset + 40)
             z = rotateRight64(z &+ w.0, by: 33) &* k1
-            v = weakHashLen32WithSeeds(bytes, at: offset + 0, a: v.1 &* k1, b: x &+ w.0)
+            v = weakHashLen32WithSeeds(base, at: offset + 0, a: v.1 &* k1, b: x &+ w.0)
             w = weakHashLen32WithSeeds(
-                bytes,
+                base,
                 at: offset + 32,
                 a: z &+ w.1,
-                b: y &+ readUInt64LE(bytes, at: offset + 16)
+                b: y &+ uncheckedLoadUInt64LE(base, at: offset + 16)
             )
             swap(&z, &x)
             offset += 64
@@ -329,17 +350,17 @@ enum FarmHash {
         w.0 &+= UInt64((count - 1) & 63)
         v.0 &+= w.0
         w.0 &+= v.0
-        x = rotateRight64(x &+ y &+ v.0 &+ readUInt64LE(bytes, at: offset + 8), by: 37) &* mul
-        y = rotateRight64(y &+ v.1 &+ readUInt64LE(bytes, at: offset + 48), by: 42) &* mul
+        x = rotateRight64(x &+ y &+ v.0 &+ uncheckedLoadUInt64LE(base, at: offset + 8), by: 37) &* mul
+        y = rotateRight64(y &+ v.1 &+ uncheckedLoadUInt64LE(base, at: offset + 48), by: 42) &* mul
         x ^= (w.1 &* 9)
-        y &+= (v.0 &* 9) &+ readUInt64LE(bytes, at: offset + 40)
+        y &+= (v.0 &* 9) &+ uncheckedLoadUInt64LE(base, at: offset + 40)
         z = rotateRight64(z &+ w.0, by: 33) &* mul
-        v = weakHashLen32WithSeeds(bytes, at: offset + 0, a: v.1 &* mul, b: x &+ w.0)
+        v = weakHashLen32WithSeeds(base, at: offset + 0, a: v.1 &* mul, b: x &+ w.0)
         w = weakHashLen32WithSeeds(
-            bytes,
+            base,
             at: offset + 32,
             a: z &+ w.1,
-            b: y &+ readUInt64LE(bytes, at: offset + 16)
+            b: y &+ uncheckedLoadUInt64LE(base, at: offset + 16)
         )
         swap(&z, &x)
         return hashLen16(
@@ -360,7 +381,11 @@ enum FarmHash {
     static func hash64String(_ text: String) -> UInt64 {
         var copy = text
         return copy.withUTF8 { utf8Buffer in
-            hash64(UnsafeRawBufferPointer(utf8Buffer))
+            let count = utf8Buffer.count
+            guard 0 < count, let base = utf8Buffer.baseAddress else {
+                return k2
+            }
+            return hash64Ptr(UnsafeRawPointer(base), count: count)
         }
     }
 }

@@ -30,4 +30,44 @@ struct MorasTests {
             ]
         )
     }
+
+    // Ensures UTF-8 byte-range mora extraction clears reused buffers, skips 1/2/3/4-byte non-kana scalars, and classifies down-pitch eligibility accurately.
+    @Test
+    func extractsUTF8MoraOffsetsAndDownPitchEligibility() {
+        var ranges: [(start: Int, end: Int)] = [(start: 99, end: 100)]
+        var sample = "Aé東😀きょっんーか"
+        let checkResult: ([String], [Bool], Int) = sample.withUTF8 { utf8 in
+            JapaneseMoras.splitOmitNonMoraUTF8Offsets(utf8, into: &ranges)
+            guard let base = utf8.baseAddress else {
+                return ([], [], 0)
+            }
+            var slices: [String] = []
+            var eligibility: [Bool] = []
+            for entry in ranges {
+                let slice = UnsafeBufferPointer(
+                    start: base + entry.start,
+                    count: entry.end - entry.start
+                )
+                slices.append(
+                    String(
+                        decoding: slice,
+                        as: UTF8.self
+                    )
+                )
+                eligibility.append(
+                    JapaneseMoras.isPossibleDownPitchMoraUTF8(
+                        base,
+                        start: entry.start,
+                        end: entry.end
+                    )
+                )
+            }
+            let counted = JapaneseMoras.countMorasPointer(base, count: utf8.count)
+            return (slices, eligibility, counted)
+        }
+        #expect(checkResult.0 == ["きょ", "っ", "ん", "ー", "か"])
+        #expect(checkResult.1 == [true, false, false, false, true])
+        #expect(checkResult.2 == 5)
+        #expect(JapaneseMoras.countMoras(sample) == 5)
+    }
 }

@@ -1,6 +1,33 @@
 // Ported from google/mecari (Apache License 2.0).
 
 @inline(__always)
+func uncheckedLoadUInt16LE(_ base: UnsafeRawPointer, at byteOffset: Int) -> UInt16 {
+    let raw = base.loadUnaligned(
+        fromByteOffset: byteOffset,
+        as: UInt16.self
+    )
+    return UInt16(littleEndian: raw)
+}
+
+@inline(__always)
+func uncheckedLoadUInt32LE(_ base: UnsafeRawPointer, at byteOffset: Int) -> UInt32 {
+    let raw = base.loadUnaligned(
+        fromByteOffset: byteOffset,
+        as: UInt32.self
+    )
+    return UInt32(littleEndian: raw)
+}
+
+@inline(__always)
+func uncheckedLoadUInt64LE(_ base: UnsafeRawPointer, at byteOffset: Int) -> UInt64 {
+    let raw = base.loadUnaligned(
+        fromByteOffset: byteOffset,
+        as: UInt64.self
+    )
+    return UInt64(littleEndian: raw)
+}
+
+@inline(__always)
 func readUInt16LE(_ buffer: UnsafeRawBufferPointer, at offset: Int) -> UInt16 {
     let raw = buffer.loadUnaligned(
         fromByteOffset: offset,

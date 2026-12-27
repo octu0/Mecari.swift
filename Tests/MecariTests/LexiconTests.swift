@@ -46,4 +46,22 @@ struct LexiconTests {
         let unorderedPart = PronPart(pron: "はし", accents: [2, 0, 2, 35, 1], spelling: "橋")
         #expect(unorderedPart.sortedUniqueLexicalAccents() == [0, 1, 2])
     }
+
+    // Ensures single-pass entry decoding preserves pronunciations exceeding the 256-byte inline stack buffer alongside accents and spellings.
+    @Test
+    func decodesLongPronunciationsExceedingInlineScratchBuffer() throws {
+        let longPron = String(repeating: "あいうえおー", count: 12)
+        let longEntry: [PronPart] = [
+            PronPart(pron: longPron, accents: [0, 3], spelling: "長語"),
+            PronPart(pron: "sil-m", accents: [], spelling: "")
+        ]
+        let fb = try TestBinaryBuilders.encodeLexiconFlatBuffer([
+            ("長語", [longEntry])
+        ])
+        try fb.withUnsafeBytes { raw in
+            let lexicon = try Lexicon(table: FlatTable.root(of: raw))
+            let wordID = try #require(lexicon.lookup("長語"))
+            #expect(lexicon.entries(for: wordID) == [longEntry])
+        }
+    }
 }

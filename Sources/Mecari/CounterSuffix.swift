@@ -720,28 +720,35 @@ extension Populator {
         if node.parts.count != 1 {
             return false
         }
-        let surface = lattice.surface(of: id)
-        if surface.isEmpty {
+        let bytes = lattice.surfaceBytes(of: id)
+        if bytes.count != 3 {
             return false
         }
-        let pron = node.parts[0].pron
-        switch surface {
-        case "十":
-            return pron == "じゅー" || pron == "じゅっ"
-        case "百":
+        let start = bytes.startIndex
+        if bytes[start + 0] == 0xE5 && bytes[start + 1] == 0x8D {
+            if bytes[start + 2] == 0x81 {
+                let pron = node.parts[0].pron
+                return pron == "じゅー" || pron == "じゅっ"
+            }
+            if bytes[start + 2] == 0x83 {
+                let pron = node.parts[0].pron
+                return pron == "せん" || pron == "ぜん"
+            }
+            return false
+        }
+        if bytes[start + 0] == 0xE7 && bytes[start + 1] == 0x99 && bytes[start + 2] == 0xBE {
+            let pron = node.parts[0].pron
             return pron == "ひゃく"
                 || pron == "びゃく"
                 || pron == "ぴゃく"
                 || pron == "ひゃっ"
                 || pron == "びゃっ"
                 || pron == "ぴゃっ"
-        case "千":
-            return pron == "せん" || pron == "ぜん"
-        case "万":
-            return pron == "まん"
-        default:
-            return false
         }
+        if bytes[start + 0] == 0xE4 && bytes[start + 1] == 0xB8 && bytes[start + 2] == 0x87 {
+            return node.parts[0].pron == "まん"
+        }
+        return false
     }
 
     func isNumberNodeForSandhi(_ id: Int) -> Bool {
@@ -752,12 +759,41 @@ extension Populator {
             || semiotic == SemioticType.decimal.rawValue {
             return true
         }
-        let surface = lattice.surface(of: id)
-        if surface == "何" && node.parts.count == 1 && (node.parts[0].pron == "なに" || node.parts[0].pron == "なん") {
-            return true
+        let bytes = lattice.surfaceBytes(of: id)
+        let byteCount = bytes.count
+        if byteCount < 3 {
+            return false
         }
-        if surface.contains("数") || surface.contains("いく") {
-            return true
+        let start = bytes.startIndex
+        if byteCount == 3
+            && bytes[start + 0] == 0xE4
+            && bytes[start + 1] == 0xBD
+            && bytes[start + 2] == 0x95
+            && node.parts.count == 1 {
+            let pron = node.parts[0].pron
+            if pron == "なに" || pron == "なん" {
+                return true
+            }
+        }
+        let end = bytes.endIndex
+        var cursor = start
+        while (cursor + 3) <= end {
+            let b0 = bytes[cursor + 0]
+            if b0 == 0xE6
+                && bytes[cursor + 1] == 0x95
+                && bytes[cursor + 2] == 0xB0 {
+                return true
+            }
+            if b0 == 0xE3
+                && (cursor + 6) <= end
+                && bytes[cursor + 1] == 0x81
+                && bytes[cursor + 2] == 0x84
+                && bytes[cursor + 3] == 0xE3
+                && bytes[cursor + 4] == 0x81
+                && bytes[cursor + 5] == 0x8F {
+                return true
+            }
+            cursor += 1
         }
         return outputType == .tenji && isStandaloneKanjiPowerNode(id)
     }
@@ -771,12 +807,17 @@ extension Populator {
             var pairsByLeft: [Int: [(Int, SandhiInfo)]] = [:]
             var matchedLeftNodes: [Int] = []
             for numID in lattice.endNodes[boundary] where isNumberNodeForSandhi(numID) {
+                var cachedNumSurface: String? = nil
+                var cachedFractionDigits = -1
                 for sufID in lattice.beginNodes[boundary] {
                     let sufNode = lattice.nodes[sufID]
                     if sufNode.hasSemioticType()
                         || sufNode.parts.count != 1
-                        || lattice.isFullyConnectedLeft(sufID) != true
-                        || verbalizer.isCounterSuffix(suffix: lattice.surface(of: sufID), reading: sufNode.parts[0].pron) != true {
+                        || lattice.isFullyConnectedLeft(sufID) != true {
+                        continue
+                    }
+                    let sufSurface = lattice.surface(of: sufID)
+                    if verbalizer.isCounterSuffix(suffix: sufSurface, reading: sufNode.parts[0].pron) != true {
                         continue
                     }
                     let numNode = lattice.nodes[numID]
@@ -787,12 +828,21 @@ extension Populator {
                     } else {
                         ""
                     }
+                    let numSurface: String = if let existingSurface = cachedNumSurface {
+                        existingSurface
+                    } else {
+                        lattice.surface(of: numID)
+                    }
+                    cachedNumSurface = numSurface
+                    if cachedFractionDigits < 0 {
+                        cachedFractionDigits = countDecimalFractionDigits(of: numID)
+                    }
                     guard let (outNum, outSuf) = verbalizer.verbalize(
-                        number: lattice.surface(of: numID),
-                        suffix: lattice.surface(of: sufID),
+                        number: numSurface,
+                        suffix: sufSurface,
                         numberReading: numPron,
                         suffixReading: sufPron,
-                        decimalFractionDigits: countDecimalFractionDigits(of: numID),
+                        decimalFractionDigits: cachedFractionDigits,
                         codePointBefore: beforeChar
                     ) else {
                         continue
@@ -840,19 +890,32 @@ extension Populator {
         if node.semioticType != SemioticType.decimal.rawValue {
             return 0
         }
-        let text = lattice.text
-        let sliceEnd = if node.end < text.count() { node.end + 1 } else { node.end }
-        let subText = MecariText(text.string(from: node.begin, to: sliceEnd))
-        let spans: [NumericSpan] = if outputType == .tenji {
-            NumericSpans.findPureSubMyriadOnly(in: subText)
-        } else {
-            NumericSpans.findAll(in: subText)
+        let scalars = lattice.text.scalars
+        var separatorIndex = -1
+        for index in node.surfaceBegin..<node.end {
+            let cp = scalars[index]
+            if cp == 0x2E || cp == 0x30FB {
+                separatorIndex = index
+                break
+            }
         }
-        let maxRelativeEnd = node.end - node.begin
-        for item in spans where item.isDecimalFrac() && item.span.end <= maxRelativeEnd {
-            return item.digits.count
+        if separatorIndex < 0 {
+            return 0
         }
-        return 0
+        var count = 0
+        var cursor = separatorIndex + 1
+        while cursor < node.end {
+            let cp = scalars[cursor]
+            if NumberVerbalization.isKanjiPower(cp) {
+                break
+            }
+            if NumberVerbalization.isDigitArabicOrKanji(cp) != true {
+                return 0
+            }
+            count += 1
+            cursor += 1
+        }
+        return count
     }
 
     private func findExistingSandhiNode(matching targetID: Int, lastPron: String) -> Int? {

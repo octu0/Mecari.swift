@@ -113,43 +113,115 @@ struct Lexicon: Sendable {
         if encoded.isEmpty {
             return [[PronPart.plain(SpecialPron.unknown)]]
         }
-        return encoded.split(
-            separator: entrySeparator,
-            omittingEmptySubsequences: false
-        ).map { rawEntry in
-            rawEntry.split(
-                separator: partSeparator,
-                omittingEmptySubsequences: false
-            ).map { rawPart in
-                decodePart(Array(rawPart))
+        return encoded.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else {
+                return [[PronPart.plain(SpecialPron.unknown)]]
+            }
+            return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 256) { scratchBuf in
+                let count = buffer.count
+                var entries: [[PronPart]] = []
+                var currentParts: [PronPart] = []
+                var partStart = 0
+                var cursor = 0
+                while cursor < count {
+                    let byte = base[cursor]
+                    if byte == entrySeparator {
+                        currentParts.append(
+                            decodePartSlice(
+                                base: base,
+                                start: partStart,
+                                end: cursor,
+                                scratchBuf: scratchBuf
+                            )
+                        )
+                        entries.append(currentParts)
+                        currentParts = []
+                        cursor += 1
+                        partStart = cursor
+                    } else {
+                        if byte == partSeparator {
+                            currentParts.append(
+                                decodePartSlice(
+                                    base: base,
+                                    start: partStart,
+                                    end: cursor,
+                                    scratchBuf: scratchBuf
+                                )
+                            )
+                            cursor += 1
+                            partStart = cursor
+                        } else {
+                            cursor += 1
+                        }
+                    }
+                }
+                currentParts.append(
+                    decodePartSlice(
+                        base: base,
+                        start: partStart,
+                        end: count,
+                        scratchBuf: scratchBuf
+                    )
+                )
+                entries.append(currentParts)
+                return entries
             }
         }
     }
 
-    static func decodePart(_ encoded: [UInt8]) -> PronPart {
-        var index = 0
-        var pronUTF8: [UInt8] = []
-        while index < encoded.count && encoded[index] <= maxPronCode && encoded[index] != spellingSeparator {
-            pronUTF8.append(contentsOf: symbolUTF8(for: encoded[index]))
+    @inline(__always)
+    private static func decodePartSlice(
+        base: UnsafePointer<UInt8>,
+        start: Int,
+        end: Int,
+        scratchBuf: UnsafeMutableBufferPointer<UInt8>
+    ) -> PronPart {
+        var index = start
+        while index < end && base[index] <= maxPronCode && base[index] != spellingSeparator {
             index += 1
         }
-        var accents: [UInt8] = []
-        while index < encoded.count && encoded[index] != spellingSeparator {
-            accents.append(encoded[index] - (maxPronCode + 1))
+        let pronCodeCount = index - start
+        let pron: String = if pronCodeCount == 0 {
+            ""
+        } else {
+            decodePronCodes(
+                base: base,
+                start: start,
+                end: index,
+                maxBytes: pronCodeCount * 5,
+                scratchBuf: scratchBuf
+            )
+        }
+
+        let accentStart = index
+        while index < end && base[index] != spellingSeparator {
             index += 1
         }
-        let spelling: String = if index < encoded.count {
+        let accentCount = index - accentStart
+        let accents: [UInt8] = if accentCount == 0 {
+            []
+        } else {
+            Array<UInt8>(unsafeUninitializedCapacity: accentCount) { outBuf, initializedCount in
+                if let outBase = outBuf.baseAddress {
+                    for offset in 0..<accentCount {
+                        outBase[offset] = base[accentStart + offset] - (maxPronCode + 1)
+                    }
+                }
+                initializedCount = accentCount
+            }
+        }
+
+        let spelling: String = if (index + 1) < end {
             String(
-                decoding: encoded[(index + 1)...],
+                decoding: UnsafeBufferPointer(
+                    start: base.advanced(by: index + 1),
+                    count: end - (index + 1)
+                ),
                 as: UTF8.self
             )
         } else {
             ""
         }
-        let pron = String(
-            decoding: pronUTF8,
-            as: UTF8.self
-        )
         return PronPart(
             pron: pron,
             accents: accents,
@@ -157,23 +229,97 @@ struct Lexicon: Sendable {
         )
     }
 
-    static func symbolUTF8(for code: UInt8) -> [UInt8] {
+    @inline(__always)
+    private static func decodePronCodes(
+        base: UnsafePointer<UInt8>,
+        start: Int,
+        end: Int,
+        maxBytes: Int,
+        scratchBuf: UnsafeMutableBufferPointer<UInt8>
+    ) -> String {
+        if maxBytes <= scratchBuf.count,
+           let scratchPtr = scratchBuf.baseAddress {
+            let written = writePronUTF8(base: base, start: start, end: end, into: scratchPtr)
+            return String(
+                decoding: UnsafeBufferPointer(start: scratchPtr, count: written),
+                as: UTF8.self
+            )
+        }
+        return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: maxBytes) { largeBuf in
+            guard let largePtr = largeBuf.baseAddress else {
+                return ""
+            }
+            let written = writePronUTF8(base: base, start: start, end: end, into: largePtr)
+            return String(
+                decoding: UnsafeBufferPointer(start: largePtr, count: written),
+                as: UTF8.self
+            )
+        }
+    }
+
+    @inline(__always)
+    private static func writePronUTF8(
+        base: UnsafePointer<UInt8>,
+        start: Int,
+        end: Int,
+        into dst: UnsafeMutablePointer<UInt8>
+    ) -> Int {
+        var outOffset = 0
+        for index in start..<end {
+            outOffset = writeSymbolUTF8(code: base[index], into: dst, at: outOffset)
+        }
+        return outOffset
+    }
+
+    @inline(__always)
+    private static func writeSymbolUTF8(
+        code: UInt8,
+        into dst: UnsafeMutablePointer<UInt8>,
+        at offset: Int
+    ) -> Int {
         switch code {
         case 4:
-            return Array(SpecialPron.empty.utf8)
+            dst[offset + 0] = 0xE2
+            dst[offset + 1] = 0x88
+            dst[offset + 2] = 0x85
+            return offset + 3
         case 5:
-            return Array("sil-s".utf8)
+            dst[offset + 0] = 0x73
+            dst[offset + 1] = 0x69
+            dst[offset + 2] = 0x6C
+            dst[offset + 3] = 0x2D
+            dst[offset + 4] = 0x73
+            return offset + 5
         case 6:
-            return Array("sil-m".utf8)
+            dst[offset + 0] = 0x73
+            dst[offset + 1] = 0x69
+            dst[offset + 2] = 0x6C
+            dst[offset + 3] = 0x2D
+            dst[offset + 4] = 0x6D
+            return offset + 5
         case 7:
-            return Array("sil-l".utf8)
+            dst[offset + 0] = 0x73
+            dst[offset + 1] = 0x69
+            dst[offset + 2] = 0x6C
+            dst[offset + 3] = 0x2D
+            dst[offset + 4] = 0x6C
+            return offset + 5
         case 8:
-            return [0xE3, 0x83, 0xBC]
+            dst[offset + 0] = 0xE3
+            dst[offset + 1] = 0x83
+            dst[offset + 2] = 0xBC
+            return offset + 3
         default:
             if 9 <= code && code < (9 + 63) {
-                return [0xE3, 0x81, 0x81 + (code - 9)]
+                dst[offset + 0] = 0xE3
+                dst[offset + 1] = 0x81
+                dst[offset + 2] = 0x81 + (code - 9)
+                return offset + 3
             }
-            return [0xE3, 0x82, 0x80 + (code - 9 - 63)]
+            dst[offset + 0] = 0xE3
+            dst[offset + 1] = 0x82
+            dst[offset + 2] = 0x80 + (code - 9 - 63)
+            return offset + 3
         }
     }
 }

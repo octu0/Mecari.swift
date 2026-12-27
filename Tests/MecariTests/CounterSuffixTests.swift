@@ -105,4 +105,92 @@ struct CounterSuffixTests {
             }
         }
     }
+
+    // Protects direct scalar decimal-fraction digit counting and UTF-8 byte-level sandhi node classification for `何`, `数`, and `いく`.
+    @Test
+    func countsDecimalFractionDigitsAndMatchesByteLevelSandhiNodes() throws {
+        var builder = TestFlatBufferBuilder()
+        let honReading = builder.writeString("ほん")
+        let honCat = builder.writeString("本")
+        let wordTable = builder.writeTable([.offset(honReading), .offset(honCat), .none])
+        let wordsVec = builder.writeOffsetsVector([wordTable])
+        let honKey = builder.writeString("本")
+        let mapEntry = builder.writeTable([.offset(honKey), .offset(wordsVec)])
+        let mapTable = builder.writeTable([.offset(builder.writeOffsetsVector([mapEntry]))])
+
+        // Matcher for val = 1 (`いち` -> `いっ` + `ぽん`) restricted to `decimalFractionDigitsCountLt = 2` (1 fraction digit allowed, 2 rejected), plus val = 92 (`なん` -> `ぼん`).
+        let mFrac = builder.writeTable([.uint8(1), .uint8(1), .none, .uint8(2), .none, .uint8(2)])
+        let mNan = builder.writeTable([.uint8(92), .uint8(0), .none, .uint8(1), .none, .uint8(0)])
+        let unidicValueTable = builder.writeTable([.offset(builder.writeOffsetsVector([mFrac, mNan]))])
+        let unidicKeyEntry = builder.writeTable([.offset(builder.writeString("本")), .uint32(0)])
+        let emptyVec = builder.writeOffsetsVector([])
+        let rulesTable = builder.writeTable([
+            .offset(emptyVec),
+            .offset(emptyVec),
+            .offset(builder.writeOffsetsVector([unidicKeyEntry])),
+            .offset(builder.writeOffsetsVector([unidicValueTable])),
+            .offset(emptyVec)
+        ])
+        let swvBytes = builder.finish(
+            rootTableOffset: builder.writeTable([.offset(mapTable), .offset(rulesTable)]),
+            identifier: "SWV0"
+        )
+        let lexBytes = try TestBinaryBuilders.encodeLexiconFlatBuffer([
+            ("何", [[PronPart.plain("なん")]]),
+            ("数", [[PronPart.plain("すーいち")]]),
+            ("いく", [[PronPart.plain("いくいち")]]),
+            ("本", [[PronPart.plain("ほん")]])
+        ])
+
+        try swvBytes.withUnsafeBytes { swvRaw in
+            try lexBytes.withUnsafeBytes { lexRaw in
+                let verbalizer = try SuffixWordVerbalizer(table: FlatTable.root(of: swvRaw))
+                let lexicon = try Lexicon(table: FlatTable.root(of: lexRaw))
+
+                // `0.1本` has 1 fraction digit (< 2), triggering `ぽん`.
+                var popOneFrac = Populator(
+                    lattice: Lattice(MecariText("0.1本")),
+                    outputType: .pronunciation,
+                    lexicon: lexicon,
+                    suffixWords: verbalizer,
+                    money: nil,
+                    timeZoneData: nil,
+                    foreignToKana: nil
+                )
+                popOneFrac.populateAll()
+                let pronsOneFrac = popOneFrac.lattice.beginNodes[3].map { popOneFrac.lattice.nodes[$0].concatenatedPron() }
+                #expect(pronsOneFrac.contains("ぽん"))
+
+                // `0.21本` has 2 fraction digits (not < 2), keeping `ほん` without `ぽん`.
+                var popTwoFrac = Populator(
+                    lattice: Lattice(MecariText("0.21本")),
+                    outputType: .pronunciation,
+                    lexicon: lexicon,
+                    suffixWords: verbalizer,
+                    money: nil,
+                    timeZoneData: nil,
+                    foreignToKana: nil
+                )
+                popTwoFrac.populateAll()
+                let pronsTwoFrac = popTwoFrac.lattice.beginNodes[4].map { popTwoFrac.lattice.nodes[$0].concatenatedPron() }
+                #expect(pronsTwoFrac == ["ほん"])
+
+                for query in ["何本", "数本", "いく本"] {
+                    var popWord = Populator(
+                        lattice: Lattice(MecariText(query)),
+                        outputType: .pronunciation,
+                        lexicon: lexicon,
+                        suffixWords: verbalizer,
+                        money: nil,
+                        timeZoneData: nil,
+                        foreignToKana: nil
+                    )
+                    popWord.populateAll()
+                    let boundary = popWord.lattice.size() - 1
+                    let sufProns = popWord.lattice.beginNodes[boundary].map { popWord.lattice.nodes[$0].concatenatedPron() }
+                    #expect(sufProns.contains("ぼん") || sufProns.contains("ぽん"))
+                }
+            }
+        }
+    }
 }

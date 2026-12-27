@@ -72,11 +72,51 @@ enum UnicodeBlockCode {
 
 /// Packed ICU 78 character properties for a single Unicode scalar value.
 struct CodePointProperties: Equatable, Sendable {
+    static let zinhScriptID: UInt8 = 172
+    static let zyyyScriptID: UInt8 = 173
+    private static let thaiScriptID: UInt8 = 154
+    private static let nativeJapaneseScriptMask0: UInt64 =
+        (UInt64(1) << 50) | (UInt64(1) << 54) | (UInt64(1) << 62)
+    private static let nonSpaceSegmentedScriptMask1: UInt64 =
+        (UInt64(1) << (65 - 64)) | (UInt64(1) << (72 - 64)) | (UInt64(1) << (96 - 64))
+
     let packed: UInt64
+
+    @inline(__always)
+    func scriptID() -> UInt8 {
+        UInt8(packed & 0xFF)
+    }
 
     @inline(__always)
     func scriptName() -> String {
         UnicodeData.scriptNames[Int(packed & 0xFF)]
+    }
+
+    @inline(__always)
+    func isCommonOrInheritedScript() -> Bool {
+        let id = scriptID()
+        return id == Self.zinhScriptID || id == Self.zyyyScriptID
+    }
+
+    @inline(__always)
+    func isNativeJapaneseScript() -> Bool {
+        let id = scriptID()
+        if id < 64 {
+            return ((Self.nativeJapaneseScriptMask0 >> UInt64(id)) & 1) == 1
+        }
+        return false
+    }
+
+    @inline(__always)
+    func isNonSpaceSegmentedScript() -> Bool {
+        let id = scriptID()
+        if id < 64 {
+            return ((Self.nativeJapaneseScriptMask0 >> UInt64(id)) & 1) == 1
+        }
+        if id < 128 {
+            return ((Self.nonSpaceSegmentedScriptMask1 >> UInt64(id - 64)) & 1) == 1
+        }
+        return id == Self.thaiScriptID
     }
 
     @inline(__always)
@@ -196,5 +236,15 @@ enum UnicodeTable {
     @inline(__always)
     static func propertiesOfScalar(_ scalar: Unicode.Scalar) -> CodePointProperties {
         properties(of: scalar.value)
+    }
+
+    @inline(__always)
+    static func withBMPTablePointer<Result>(_ body: (UnsafePointer<UInt64>) -> Result) -> Result {
+        bmpTable.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else {
+                fatalError("BMP Unicode property table has no base address")
+            }
+            return body(base)
+        }
     }
 }

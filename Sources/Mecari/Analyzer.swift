@@ -132,7 +132,7 @@ public struct MecariAnalyzer: Sendable {
         if normalized.isEmpty {
             return []
         }
-        var lattice = buildScoredLattice(normalized)
+        var lattice = buildScoredLatticeForAnalyze(normalized)
         let bestIDs = lattice.decode()
         if let scorer = accentScorer {
             let predictedAccents = scorer.predictAccents(
@@ -182,7 +182,7 @@ public struct MecariAnalyzer: Sendable {
         if normalized.isEmpty {
             return "#S\t\n"
         }
-        var lattice = buildScoredLattice(normalized)
+        var lattice = buildScoredLatticeForDump(normalized)
         let bestSet = Set(lattice.decode())
         let global = features.analyzeGlobal(lattice)
         var output = "#S\t\(normalized)\n"
@@ -207,7 +207,7 @@ public struct MecariAnalyzer: Sendable {
         return output
     }
 
-    private func buildScoredLattice(_ normalized: String) -> Lattice {
+    private func buildPopulatedLattice(_ normalized: String) -> Lattice {
         let initialLattice = Lattice(MecariText(normalized))
         var populator = Populator(
             lattice: initialLattice,
@@ -219,7 +219,17 @@ public struct MecariAnalyzer: Sendable {
             foreignToKana: foreignToKana
         )
         populator.populateAll()
-        var populatedLattice = populator.lattice
+        return populator.lattice
+    }
+
+    private func buildScoredLatticeForAnalyze(_ normalized: String) -> Lattice {
+        var populatedLattice = buildPopulatedLattice(normalized)
+        features.scoreAmbiguous(&populatedLattice)
+        return populatedLattice
+    }
+
+    private func buildScoredLatticeForDump(_ normalized: String) -> Lattice {
+        var populatedLattice = buildPopulatedLattice(normalized)
         features.scoreAll(&populatedLattice)
         return populatedLattice
     }

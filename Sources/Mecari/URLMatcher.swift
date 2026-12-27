@@ -57,31 +57,46 @@ enum URLMatcher {
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0
     ]
 
-    private static let confidentLowerTLDs: Set<String> = [
-        "aero", "asia", "biz", "cat", "com", "coop", "edu", "foo", "google", "gov",
-        "info", "int", "jobs", "mil", "mobi", "museum", "name", "net", "ninja", "org",
-        "pro", "tel", "travel", "xxx", "xyz",
-        "ac", "ad", "ae", "af", "ag", "ai", "al", "am", "an", "ao", "aq", "ar", "as",
-        "at", "au", "aw", "ax", "az", "ba", "bb", "bd", "be", "bf", "bg", "bh", "bi",
-        "bj", "bm", "bn", "bo", "br", "bs", "bt", "bv", "bw", "by", "bz", "ca", "cc",
-        "cd", "cf", "cg", "ch", "ci", "ck", "cl", "cm", "cn", "co", "cr", "cs", "cu",
-        "cv", "cx", "cy", "cz", "dd", "de", "dj", "dk", "dm", "do", "dz", "ec", "ee",
-        "eg", "eh", "er", "es", "et", "eu", "fi", "fj", "fk", "fm", "fo", "fr", "ga",
-        "gb", "gd", "ge", "gf", "gg", "gh", "gi", "gl", "gm", "gn", "gp", "gq", "gr",
-        "gs", "gt", "gu", "gw", "gy", "hk", "hm", "hn", "hr", "ht", "hu", "id", "ie",
-        "il", "im", "in", "io", "iq", "ir", "is", "it", "je", "jm", "jo", "jp", "ke",
-        "kg", "kh", "ki", "km", "kn", "kp", "kr", "kw", "ky", "kz", "la", "lb", "lc",
-        "li", "lk", "lr", "ls", "lt", "lu", "lv", "ly", "ma", "mc", "md", "me", "mg",
-        "mh", "mk", "ml", "mm", "mn", "mo", "mp", "mq", "mr", "ms", "mt", "mu", "mv",
-        "mw", "mx", "my", "mz", "na", "nc", "ne", "nf", "ng", "ni", "nl", "no", "np",
-        "nr", "nu", "nz", "om", "pa", "pe", "pf", "pg", "ph", "pk", "pl", "pm", "pn",
-        "pr", "ps", "pt", "pw", "py", "qa", "re", "ro", "rs", "ru", "rw", "sa", "sb",
-        "sc", "sd", "se", "sg", "sh", "si", "sj", "sk", "sl", "sm", "sn", "so", "sr",
-        "ss", "st", "su", "sv", "sy", "sz", "tc", "td", "tf", "tg", "th", "tj", "tk",
-        "tl", "tm", "tn", "to", "tp", "tr", "tt", "tv", "tw", "tz", "ua", "ug", "uk",
-        "us", "uy", "uz", "va", "vc", "ve", "vg", "vi", "vn", "vu", "wf", "ws", "ye",
-        "yt", "yu", "za", "zm", "zw"
-    ]
+    private static let confidentPackedTLDs: [UInt64] = {
+        let lowerTLDs: [StaticString] = [
+            "aero", "asia", "biz", "cat", "com", "coop", "edu", "foo", "google", "gov",
+            "info", "int", "jobs", "mil", "mobi", "museum", "name", "net", "ninja", "org",
+            "pro", "tel", "travel", "xxx", "xyz",
+            "ac", "ad", "ae", "af", "ag", "ai", "al", "am", "an", "ao", "aq", "ar", "as",
+            "at", "au", "aw", "ax", "az", "ba", "bb", "bd", "be", "bf", "bg", "bh", "bi",
+            "bj", "bm", "bn", "bo", "br", "bs", "bt", "bv", "bw", "by", "bz", "ca", "cc",
+            "cd", "cf", "cg", "ch", "ci", "ck", "cl", "cm", "cn", "co", "cr", "cs", "cu",
+            "cv", "cx", "cy", "cz", "dd", "de", "dj", "dk", "dm", "do", "dz", "ec", "ee",
+            "eg", "eh", "er", "es", "et", "eu", "fi", "fj", "fk", "fm", "fo", "fr", "ga",
+            "gb", "gd", "ge", "gf", "gg", "gh", "gi", "gl", "gm", "gn", "gp", "gq", "gr",
+            "gs", "gt", "gu", "gw", "gy", "hk", "hm", "hn", "hr", "ht", "hu", "id", "ie",
+            "il", "im", "in", "io", "iq", "ir", "is", "it", "je", "jm", "jo", "jp", "ke",
+            "kg", "kh", "ki", "km", "kn", "kp", "kr", "kw", "ky", "kz", "la", "lb", "lc",
+            "li", "lk", "lr", "ls", "lt", "lu", "lv", "ly", "ma", "mc", "md", "me", "mg",
+            "mh", "mk", "ml", "mm", "mn", "mo", "mp", "mq", "mr", "ms", "mt", "mu", "mv",
+            "mw", "mx", "my", "mz", "na", "nc", "ne", "nf", "ng", "ni", "nl", "no", "np",
+            "nr", "nu", "nz", "om", "pa", "pe", "pf", "pg", "ph", "pk", "pl", "pm", "pn",
+            "pr", "ps", "pt", "pw", "py", "qa", "re", "ro", "rs", "ru", "rw", "sa", "sb",
+            "sc", "sd", "se", "sg", "sh", "si", "sj", "sk", "sl", "sm", "sn", "so", "sr",
+            "ss", "st", "su", "sv", "sy", "sz", "tc", "td", "tf", "tg", "th", "tj", "tk",
+            "tl", "tm", "tn", "to", "tp", "tr", "tt", "tv", "tw", "tz", "ua", "ug", "uk",
+            "us", "uy", "uz", "va", "vc", "ve", "vg", "vi", "vn", "vu", "wf", "ws", "ye",
+            "yt", "yu", "za", "zm", "zw"
+        ]
+        var packed: [UInt64] = []
+        packed.reserveCapacity(lowerTLDs.count)
+        for tld in lowerTLDs {
+            var value: UInt64 = 0
+            tld.withUTF8Buffer { buffer in
+                for byte in buffer {
+                    value = (value << 8) | UInt64(byte)
+                }
+            }
+            packed.append(value)
+        }
+        packed.sort()
+        return packed
+    }()
 
     private struct MatchOutcome {
         var matched: Bool
@@ -121,24 +136,131 @@ enum URLMatcher {
         return urlAllowedASCII[Int(cp)] != 0
     }
 
-    static func isConfidentTLD(_ tld: String) -> Bool {
-        if tld.isEmpty {
-            return false
-        }
-        let bytes = Array(tld.utf8)
-        let allLower = bytes.allSatisfy { 0x61 <= $0 && $0 <= 0x7A }
-        if allLower {
-            return confidentLowerTLDs.contains(tld)
-        }
-        let allUpper = bytes.allSatisfy { 0x41 <= $0 && $0 <= 0x5A }
-        if allUpper {
-            let lowered = String(
-                decoding: bytes.map { $0 + 0x20 },
-                as: UTF8.self
-            )
-            return confidentLowerTLDs.contains(lowered)
+    @inline(__always)
+    private static func containsPackedConfidentTLD(_ target: UInt64) -> Bool {
+        let table = confidentPackedTLDs
+        var low = 0
+        var high = table.count
+        while low < high {
+            let mid = (low + high) >> 1
+            let midValue = table[mid]
+            if midValue < target {
+                low = mid + 1
+            } else {
+                if target < midValue {
+                    high = mid
+                } else {
+                    return true
+                }
+            }
         }
         return false
+    }
+
+    /// Every valid URL, IPv4, IPv6, or MAC span contains at least one `.`, `:`, or `-` delimiter byte.
+    @inline(__always)
+    static func hasPotentialURLTrigger(_ utf8: [UInt8]) -> Bool {
+        let count = utf8.count
+        if count == 0 {
+            return false
+        }
+        return utf8.withUnsafeBytes { rawBuffer in
+            guard let rawBase = rawBuffer.baseAddress else {
+                return false
+            }
+            let dotVec = SIMD16<UInt8>(repeating: 0x2E)
+            let colonVec = SIMD16<UInt8>(repeating: 0x3A)
+            let dashVec = SIMD16<UInt8>(repeating: 0x2D)
+            let simdLimit = count - (count & 15)
+            var offset = 0
+            while offset < simdLimit {
+                let chunk = rawBase.loadUnaligned(
+                    fromByteOffset: offset,
+                    as: SIMD16<UInt8>.self
+                )
+                let hits = (chunk .== dotVec) .| (chunk .== colonVec) .| (chunk .== dashVec)
+                if any(hits) {
+                    return true
+                }
+                offset += 16
+            }
+            while offset < count {
+                let byte = rawBuffer[offset]
+                if byte == 0x2E || byte == 0x3A || byte == 0x2D {
+                    return true
+                }
+                offset += 1
+            }
+            return false
+        }
+    }
+
+    @inline(__always)
+    static func isConfidentTLDScalars(_ scalars: [UInt32], from begin: Int, to end: Int) -> Bool {
+        let length = end - begin
+        if length < 2 || 8 < length {
+            return false
+        }
+        let first = scalars[begin]
+        var packed: UInt64 = 0
+        if 0x61 <= first && first <= 0x7A {
+            packed = UInt64(first)
+            for index in (begin + 1)..<end {
+                let cp = scalars[index]
+                if cp < 0x61 || 0x7A < cp {
+                    return false
+                }
+                packed = (packed << 8) | UInt64(cp)
+            }
+        } else {
+            if first < 0x41 || 0x5A < first {
+                return false
+            }
+            packed = UInt64(first + 0x20)
+            for index in (begin + 1)..<end {
+                let cp = scalars[index]
+                if cp < 0x41 || 0x5A < cp {
+                    return false
+                }
+                packed = (packed << 8) | UInt64(cp + 0x20)
+            }
+        }
+        return containsPackedConfidentTLD(packed)
+    }
+
+    static func isConfidentTLD(_ tld: String) -> Bool {
+        var copy = tld
+        return copy.withUTF8 { utf8 in
+            let count = utf8.count
+            if count < 2 || 8 < count {
+                return false
+            }
+            let first = utf8[0]
+            var packed: UInt64 = 0
+            if 0x61 <= first && first <= 0x7A {
+                packed = UInt64(first)
+                for index in 1..<count {
+                    let byte = utf8[index]
+                    if byte < 0x61 || 0x7A < byte {
+                        return false
+                    }
+                    packed = (packed << 8) | UInt64(byte)
+                }
+            } else {
+                if first < 0x41 || 0x5A < first {
+                    return false
+                }
+                packed = UInt64(first + 0x20)
+                for index in 1..<count {
+                    let byte = utf8[index]
+                    if byte < 0x41 || 0x5A < byte {
+                        return false
+                    }
+                    packed = (packed << 8) | UInt64(byte + 0x20)
+                }
+            }
+            return containsPackedConfidentTLD(packed)
+        }
     }
 
     /// Scans `scalars` left-to-right and returns all matched URL component spans.
@@ -662,13 +784,7 @@ enum URLMatcher {
             if lastDot < 0 {
                 return CaptureResult(matches: [], nextPos: 0)
             }
-            var tldView = String.UnicodeScalarView()
-            for index in (lastDot + 1)..<domainSpan.end {
-                if let scalar = Unicode.Scalar(scalars[index]) {
-                    tldView.append(scalar)
-                }
-            }
-            if isConfidentTLD(String(tldView)) != true {
+            if isConfidentTLDScalars(scalars, from: lastDot + 1, to: domainSpan.end) != true {
                 result.matches.removeAll()
                 return result
             }

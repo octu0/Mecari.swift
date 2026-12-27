@@ -9,17 +9,27 @@ struct Populator {
         "えぬ", "おー", "ぴー", "きゅー", "あーる", "えす", "てぃー", "ゆー", "ぶい", "だぶりゅー", "えっくす", "わい", "ぜっと"
     ]
 
-    private static let nonSpaceSegmentedScripts: Set<String> = [
-        "Hani", "Hira", "Jpan", "Kana", "Hrkt", "Thai", "Laoo", "Khmr", "Mymr"
-    ]
+    @inline(__always)
+    private static func isInvalidFollowingHiragana(_ cp: UInt32) -> Bool {
+        switch cp {
+        case 0x3041, 0x3043, 0x3045, 0x3047, 0x3049,
+             0x3083, 0x3085, 0x3087, 0x308E, 0x30FC:
+            return true
+        default:
+            return false
+        }
+    }
 
-    private static let invalidFollowingHiragana: Set<UInt32> = [
-        0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3083, 0x3085, 0x3087, 0x308E, 0x30FC
-    ]
-
-    private static let invalidFollowingKatakana: Set<UInt32> = [
-        0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FC
-    ]
+    @inline(__always)
+    private static func isInvalidFollowingKatakana(_ cp: UInt32) -> Bool {
+        switch cp {
+        case 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9,
+             0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30FC:
+            return true
+        default:
+            return false
+        }
+    }
 
     var lattice: Lattice
     let outputType: MecariOutputType
@@ -110,6 +120,7 @@ struct Populator {
         left == .lowercaseLetter && (right == .uppercaseLetter || right == .titlecaseLetter)
     }
 
+    @inline(__always)
     static func isLatticeBoundaryAllowed(
         cp1: UInt32,
         cp2: UInt32,
@@ -119,14 +130,12 @@ struct Populator {
         let cat1 = props1.generalCategory()
         let cat2 = props2.generalCategory()
         if cat1 == cat2 || (cat1.isLetter() && cat2.isLetter()) {
-            let script = props1.scriptName()
-            if script == props2.scriptName() {
+            if props1.scriptID() == props2.scriptID() {
                 if cat1 == .decimalDigitNumber {
                     return false
                 }
-                if script != "Zyyy"
-                    && script != "Zinh"
-                    && nonSpaceSegmentedScripts.contains(script) != true
+                if props1.isCommonOrInheritedScript() != true
+                    && props1.isNonSpaceSegmentedScript() != true
                     && isLowerThenUpper(cat1, cat2) != true {
                     return false
                 }
@@ -145,13 +154,14 @@ struct Populator {
         return true
     }
 
+    @inline(__always)
     static func isKanaBoundaryAllowed(cp1: UInt32, cp2: UInt32) -> Bool {
         let isHiragana = (0x3041 <= cp1 && cp1 <= 0x3096) || cp1 == 0x30FC
         let isKatakana = (0x30A1 <= cp1 && cp1 <= 0x30FA) || cp1 == 0x30FC
-        if isHiragana && invalidFollowingHiragana.contains(cp2) {
+        if isHiragana && isInvalidFollowingHiragana(cp2) {
             return false
         }
-        if isKatakana && invalidFollowingKatakana.contains(cp2) {
+        if isKatakana && isInvalidFollowingKatakana(cp2) {
             return false
         }
         return true
@@ -160,24 +170,39 @@ struct Populator {
     mutating func populateValidBoundaries() {
         let text = lattice.text
         let count = text.count()
-        validBoundaries = Array(repeating: false, count: count + 1)
         if count == 0 {
+            validBoundaries = [false]
             return
         }
-        validBoundaries[0] = true
-        if 1 < count {
-            for index in 1..<count {
-                let cp1 = text.scalars[index - 1]
-                let cp2 = text.scalars[index]
-                validBoundaries[index] = Self.isLatticeBoundaryAllowed(
-                    cp1: cp1,
-                    cp2: cp2,
-                    props1: text.properties[index - 1],
-                    props2: text.properties[index]
-                ) && Self.isKanaBoundaryAllowed(cp1: cp1, cp2: cp2)
+        validBoundaries = text.scalars.withUnsafeBufferPointer { scalarBuf in
+            text.properties.withUnsafeBufferPointer { propBuf in
+                Array<Bool>(unsafeUninitializedCapacity: count + 1) { outBuf, initializedCount in
+                    if let outBase = outBuf.baseAddress,
+                       let scalarBase = scalarBuf.baseAddress,
+                       let propBase = propBuf.baseAddress {
+                        outBase[0] = true
+                        if 1 < count {
+                            var cp1 = scalarBase[0]
+                            var props1 = propBase[0]
+                            for index in 1..<count {
+                                let cp2 = scalarBase[index]
+                                let props2 = propBase[index]
+                                outBase[index] = Self.isLatticeBoundaryAllowed(
+                                    cp1: cp1,
+                                    cp2: cp2,
+                                    props1: props1,
+                                    props2: props2
+                                ) && Self.isKanaBoundaryAllowed(cp1: cp1, cp2: cp2)
+                                cp1 = cp2
+                                props1 = props2
+                            }
+                        }
+                        outBase[count] = true
+                    }
+                    initializedCount = count + 1
+                }
             }
         }
-        validBoundaries[count] = true
     }
 
     // MARK: Dictionary Matches
@@ -194,31 +219,49 @@ struct Populator {
     mutating func populateDictionaryMatches() {
         let text = lattice.text
         let total = text.count()
-        var span = Span.notFound()
-        while span.begin < total {
-            span.beginWS = span.begin
-            span.begin = text.skipWhitespaces(from: span.begin)
-            if span.begin == total {
-                break
-            }
-            let startByte = text.offsets[span.begin]
-            let matches = text.utf8.withUnsafeBytes { rawBuffer in
-                lexicon.prefixSearch(UnsafeRawBufferPointer(rebasing: rawBuffer[startByte...]))
-            }
-            for (byteLength, spellingID) in matches {
-                for entry in lexicon.entries(for: spellingID) {
-                    var endPos = span.begin + 1
-                    while text.offsets[endPos] < (startByte + byteLength) {
-                        endPos += 1
+        if total == 0 {
+            return
+        }
+        text.utf8.withUnsafeBytes { rawBuffer in
+            text.offsets.withUnsafeBufferPointer { offsetsBuf in
+                guard let offsetsBase = offsetsBuf.baseAddress else {
+                    return
+                }
+                var span = Span.notFound()
+                while span.begin < total {
+                    span.beginWS = span.begin
+                    span.begin = text.skipWhitespaces(from: span.begin)
+                    if span.begin == total {
+                        break
                     }
-                    span.end = endPos
-                    if isValidNode(span) != true {
+                    if validBoundaries[span.beginWS] != true {
+                        span.begin += 1
                         continue
                     }
-                    insertDictionaryEntry(entry, span: span)
+                    let startByte = offsetsBase[span.begin]
+                    let matches = lexicon.prefixSearch(
+                        UnsafeRawBufferPointer(rebasing: rawBuffer[startByte...])
+                    )
+                    var endPos = span.begin + 1
+                    for (byteLength, spellingID) in matches {
+                        let targetByte = startByte + byteLength
+                        if targetByte < offsetsBase[endPos] {
+                            endPos = span.begin + 1
+                        }
+                        while offsetsBase[endPos] < targetByte {
+                            endPos += 1
+                        }
+                        span.end = endPos
+                        if validBoundaries[endPos] != true {
+                            continue
+                        }
+                        for entry in lexicon.entries(for: spellingID) {
+                            insertDictionaryEntry(entry, span: span)
+                        }
+                    }
+                    span.begin += 1
                 }
             }
-            span.begin += 1
         }
     }
 
@@ -564,11 +607,23 @@ struct Populator {
     }
 
     @inline(__always)
+    private static func hasSmallTsuUTF8Suffix(_ pron: String) -> Bool {
+        var copy = pron
+        return copy.withUTF8 { utf8 in
+            let count = utf8.count
+            return 3 <= count
+                && utf8[count - 3] == 0xE3
+                && utf8[count - 2] == 0x81
+                && utf8[count - 1] == 0xA3
+        }
+    }
+
+    @inline(__always)
     private static func isRemovableGeminateNode(_ node: LatticeNode) -> Bool {
         guard let lastPart = node.parts.last else {
             return false
         }
-        if lastPart.pron.hasSuffix("っ") != true {
+        if hasSmallTsuUTF8Suffix(lastPart.pron) != true {
             return false
         }
         return node.attributes.isDisjoint(with: [.annotationInserted, .annotationMatch, .passthrough])
@@ -618,7 +673,10 @@ struct Populator {
 
     private mutating func removeInvalidGeminateEdges(at boundary: Int) {
         let leftNodes = lattice.endNodes[boundary]
-        var geminateLeftIDs = Set<Int>()
+        if leftNodes.count <= 1 {
+            return
+        }
+        var geminateCount = 0
         var validLeftCount = 0
         var validGeminateLeftCount = 0
         for id in leftNodes {
@@ -628,13 +686,13 @@ struct Populator {
                 validLeftCount += 1
             }
             if Self.isRemovableGeminateNode(node) {
-                geminateLeftIDs.insert(id)
+                geminateCount += 1
                 if isValid {
                     validGeminateLeftCount += 1
                 }
             }
         }
-        if geminateLeftIDs.isEmpty || geminateLeftIDs.count == leftNodes.count {
+        if geminateCount == 0 || geminateCount == leftNodes.count {
             return
         }
         if 0 < validLeftCount && validGeminateLeftCount == validLeftCount {
@@ -650,6 +708,11 @@ struct Populator {
         }
         if invalidRightIDs.isEmpty {
             return
+        }
+
+        var geminateLeftIDs = Set<Int>(minimumCapacity: geminateCount)
+        for id in leftNodes where Self.isRemovableGeminateNode(lattice.nodes[id]) {
+            geminateLeftIDs.insert(id)
         }
         lattice.removeEdges(from: geminateLeftIDs, to: invalidRightIDs)
     }
@@ -726,10 +789,16 @@ struct Populator {
 
 /// Non-backtracking OOV span matcher across numbers, Katakana, Latin, emoji, and foreign scripts.
 struct UnknownMatcher {
-    private static let nativeScripts: Set<String> = ["Hani", "Hira", "Jpan", "Kana", "Hrkt"]
-    private static let invalidKatakanaStarters: Set<UInt32> = [
-        0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30E3, 0x30E5, 0x30E7, 0x308E, 0x30FC
-    ]
+    @inline(__always)
+    private static func isInvalidKatakanaStarter(_ cp: UInt32) -> Bool {
+        switch cp {
+        case 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9,
+             0x30E3, 0x30E5, 0x30E7, 0x308E, 0x30FC:
+            return true
+        default:
+            return false
+        }
+    }
 
     let text: MecariText
 
@@ -771,7 +840,7 @@ struct UnknownMatcher {
         if total <= startIndex || isKatakanaLetter(at: startIndex) != true {
             return nil
         }
-        if Self.invalidKatakanaStarters.contains(text.scalars[startIndex]) {
+        if Self.isInvalidKatakanaStarter(text.scalars[startIndex]) {
             return nil
         }
         var cursor = startIndex + 1
@@ -875,18 +944,20 @@ struct UnknownMatcher {
         if total <= startIndex {
             return nil
         }
-        let headScript = text.properties[startIndex].scriptName()
-        if headScript == "Zyyy" || headScript == "Zinh" || Self.nativeScripts.contains(headScript) {
+        let headProps = text.properties[startIndex]
+        if headProps.isCommonOrInheritedScript() || headProps.isNativeJapaneseScript() {
             return nil
         }
-        var prevCategory = text.properties[startIndex].generalCategory()
+        let headScriptID = headProps.scriptID()
+        var prevCategory = headProps.generalCategory()
         var cursor = startIndex + 1
         while cursor < total {
-            let script = text.properties[cursor].scriptName()
-            if script != "Zinh" && script != headScript {
+            let cursorProps = text.properties[cursor]
+            let scriptID = cursorProps.scriptID()
+            if scriptID != CodePointProperties.zinhScriptID && scriptID != headScriptID {
                 break
             }
-            let category = text.properties[cursor].generalCategory()
+            let category = cursorProps.generalCategory()
             if Populator.isLowerThenUpper(prevCategory, category) {
                 break
             }

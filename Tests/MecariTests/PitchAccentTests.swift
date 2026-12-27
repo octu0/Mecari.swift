@@ -111,4 +111,45 @@ struct PitchAccentTests {
             #expect(predicted[2][0] == MecariPitchAccent(phraseStart: true, downPitchMora: 1))
         }
     }
+
+    // Verifies left-to-right Viterbi tie-breaking across `SIMD4` predecessor batches, lexical-accent bitmask deduplication, and uncached 8-mora edge scoring.
+    @Test
+    func preservesTieBreakingAcrossVectorizedBatchesAndUncachedLongMoraEdges() throws {
+        let accentBytes = TestBinaryBuilders.encodeAccentScorerFlatBuffer(
+            stringFeatures: [
+                ("AL:^-4:W:あいうえお", 4.0),
+                ("AL:^-2:W:あいうえお", 4.0),
+                ("5:3", 2.0),
+                ("9:3", 2.0),
+                ("3:15", 1.0),
+                ("2/3:8/15", 0.5),
+                ("2/1/3:8/0/15", 2.0),
+                ("2/1/3:8/3/15", 2.5),
+                ("3:17", 1.0),
+                ("2/3:8/17", 0.5),
+                ("2/1/3:8/0/17", 3.0)
+            ],
+            version: 2
+        )
+
+        try accentBytes.withUnsafeBytes { raw in
+            let scorer = try AccentScorer(table: FlatTable.root(of: raw))
+            var lattice = Lattice(MecariText("あいうえおかきさしすせそたちつ"))
+            let n0 = lattice.insert(begin: 0, surfaceBegin: 0, end: 5)
+            lattice.nodes[n0].parts = [PronPart(pron: "あいうえお", accents: [2], spelling: "")]
+            let n1 = lattice.insert(begin: 5, surfaceBegin: 5, end: 7)
+            lattice.nodes[n1].parts = [PronPart(pron: "かき", accents: [1], spelling: "")]
+            let n2 = lattice.insert(begin: 7, surfaceBegin: 7, end: 15)
+            lattice.nodes[n2].parts = [PronPart(pron: "さしすせそたちつ", accents: [0, 3, 0], spelling: "")]
+
+            let predicted = scorer.predictAccents(
+                in: lattice,
+                bestNodeIDs: [n0, n1, n2],
+                suffixWords: nil
+            )
+            #expect(predicted[0][0] == MecariPitchAccent(phraseStart: true, downPitchMora: 2))
+            #expect(predicted[1][0] == MecariPitchAccent(phraseStart: true, downPitchMora: 1))
+            #expect(predicted[2][0] == MecariPitchAccent(phraseStart: true, downPitchMora: 7))
+        }
+    }
 }

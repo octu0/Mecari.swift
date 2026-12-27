@@ -1,117 +1,299 @@
 // Ported from google/mecari and marisa-trie (Apache License 2.0 / BSD-2-Clause).
 
-/// Read-only succinct bit vector with 64-bit word rank acceleration for `rank1`, `select1`, and `select0`.
+/// Read-only succinct bit vector supporting zero-copy memory-mapped MARISA `RankIndex` / select tables or an `EliasFanoHighBits` fallback.
 struct MarisaBitVector: @unchecked Sendable {
+    // Packed bit shifts (0, 0, 7, 15, 23, 32, 41, 50) and widths (0, 7, 8, 8, 9, 9, 9, 9) for MARISA's 12-byte `RankIndex`.
+    private static let rankRelShiftTable: UInt64 = 0x3229_2017_0F07_0000
+    private static let rankRelWidthTable: UInt64 = 0x0909_0909_0808_0700
+
     let units: UnsafeRawBufferPointer
     let size: Int
     let onesCount: Int
-    private let wordRanks: [UInt32]
+    private let unitsBase: UnsafeRawPointer?
+    private let unitsByteCount: Int
+    private let ranksBase: UnsafeRawPointer?
+    private let rankBlockCount: Int
+    private let select1sBase: UnsafeRawPointer?
+    private let select1Count: Int
+    private let select0sBase: UnsafeRawPointer?
+    private let select0Count: Int
+    private let fallbackIndex: EliasFanoHighBits?
 
     init(units: UnsafeRawBufferPointer, size: Int, onesCount: Int) {
         self.units = units
         self.size = size
         self.onesCount = onesCount
-        let wordCount = (size + 63) / 64
-        var ranks = [UInt32](repeating: 0, count: wordCount + 1)
-        var runningOnes: UInt32 = 0
-        for wordIndex in 0..<wordCount {
-            ranks[wordIndex] = runningOnes
-            var wordValue = Self.readWord(units, at: wordIndex)
-            let validBitsInWord = size - (wordIndex * 64)
-            if validBitsInWord < 64 {
-                let mask = (UInt64(1) << UInt64(validBitsInWord)) - 1
-                wordValue &= mask
-            }
-            runningOnes += UInt32(wordValue.nonzeroBitCount)
+        self.unitsBase = units.baseAddress
+        self.unitsByteCount = units.count
+        self.ranksBase = nil
+        self.rankBlockCount = 0
+        self.select1sBase = nil
+        self.select1Count = 0
+        self.select0sBase = nil
+        self.select0Count = 0
+        self.fallbackIndex = if size <= 0 {
+            nil
+        } else {
+            EliasFanoHighBits(
+                units: units,
+                size: size,
+                onesCount: onesCount
+            )
         }
-        ranks[wordCount] = runningOnes
-        self.wordRanks = ranks
     }
 
-    @inline(__always)
-    private static func readWord(_ units: UnsafeRawBufferPointer, at wordIndex: Int) -> UInt64 {
-        let byteOffset = wordIndex * 8
-        if (byteOffset + 8) <= units.count {
-            return readUInt64LE(units, at: byteOffset)
-        }
-        var wordValue: UInt64 = 0
-        let endOffset = min(units.count, byteOffset + 8)
-        if byteOffset < endOffset {
-            for index in byteOffset..<endOffset {
-                let shift = UInt64(8 * (index - byteOffset))
-                wordValue |= (UInt64(units[index]) << shift)
+    init(
+        units: UnsafeRawBufferPointer,
+        size: Int,
+        onesCount: Int,
+        mappedRanks: UnsafeRawBufferPointer,
+        mappedSelect1s: UnsafeRawBufferPointer,
+        mappedSelect0s: UnsafeRawBufferPointer
+    ) {
+        self.units = units
+        self.size = size
+        self.onesCount = onesCount
+        self.unitsBase = units.baseAddress
+        self.unitsByteCount = units.count
+        if 12 <= mappedRanks.count, let rBase = mappedRanks.baseAddress {
+            self.ranksBase = rBase
+            self.rankBlockCount = mappedRanks.count / 12
+            self.select1sBase = mappedSelect1s.baseAddress
+            self.select1Count = mappedSelect1s.count >> 2
+            self.select0sBase = mappedSelect0s.baseAddress
+            self.select0Count = mappedSelect0s.count >> 2
+            self.fallbackIndex = nil
+        } else {
+            self.ranksBase = nil
+            self.rankBlockCount = 0
+            self.select1sBase = nil
+            self.select1Count = 0
+            self.select0sBase = nil
+            self.select0Count = 0
+            self.fallbackIndex = if size <= 0 {
+                nil
+            } else {
+                EliasFanoHighBits(
+                    units: units,
+                    size: size,
+                    onesCount: onesCount
+                )
             }
         }
-        return wordValue
     }
 
     @inline(__always)
     func bit(at index: Int) -> Bool {
-        let byteValue = units[index >> 3]
-        let shifted = byteValue >> UInt8(index & 7)
-        return (shifted & 1) == 1
+        guard let base = unitsBase else {
+            return false
+        }
+        let byteValue = base.load(fromByteOffset: index >> 3, as: UInt8.self)
+        return ((byteValue >> UInt8(index & 7)) & 1) == 1
     }
 
     /// Number of 1-bits in `[0, index)`.
     @inline(__always)
     func rank1(_ index: Int) -> Int {
-        let wordIndex = index >> 6
-        let bitInWord = index & 63
-        if bitInWord == 0 {
-            return Int(wordRanks[wordIndex])
+        if let rBase = ranksBase {
+            let wordIndex = index >> 6
+            let blockIndex = index >> 9
+            let wordInBlock = wordIndex & 7
+            let blockOffset = blockIndex * 12
+            let absRank = Int(uncheckedLoadUInt32LE(rBase, at: blockOffset))
+            let rel64 = uncheckedLoadUInt64LE(rBase, at: blockOffset + 4)
+            let byteShift = UInt64(wordInBlock << 3)
+            let bitShift = (Self.rankRelShiftTable >> byteShift) & 0xFF
+            let bitWidth = (Self.rankRelWidthTable >> byteShift) & 0xFF
+            let relMask = (UInt64(1) << bitWidth) &- 1
+            let baseRank = absRank + Int((rel64 >> bitShift) & relMask)
+
+            let bitInWord = index & 63
+            if bitInWord == 0 {
+                return baseRank
+            }
+            guard let uBase = unitsBase else {
+                return baseRank
+            }
+            let wordMask = (UInt64(1) << UInt64(bitInWord)) - 1
+            let maskedWord = EliasFanoHighBits.loadWord(uBase, byteCount: unitsByteCount, at: wordIndex) & wordMask
+            return baseRank + maskedWord.nonzeroBitCount
         }
-        let mask = (UInt64(1) << UInt64(bitInWord)) - 1
-        let maskedWord = Self.readWord(units, at: wordIndex) & mask
-        return Int(wordRanks[wordIndex]) + maskedWord.nonzeroBitCount
+        if let fallback = fallbackIndex {
+            return fallback.rank1(index)
+        }
+        return 0
     }
 
     /// Bit index of the `rank`-th 1-bit (0-indexed).
     @inline(__always)
     func select1(_ rank: Int) -> Int {
-        var low = 0
-        var high = wordRanks.count - 1
-        while (low + 1) < high {
-            let mid = (low + high) >> 1
-            if Int(wordRanks[mid]) <= rank {
-                low = mid
-            } else {
-                high = mid
+        if let rBase = ranksBase, let uBase = unitsBase {
+            let sampleIndex = rank >> 9
+            if let s1Base = select1sBase, sampleIndex < select1Count {
+                if (rank & 511) == 0 {
+                    return Int(uncheckedLoadUInt32LE(s1Base, at: sampleIndex << 2))
+                }
             }
+            var lowBlock = 0
+            var highBlock = rankBlockCount - 1
+            if let s1Base = select1sBase, (sampleIndex + 1) < select1Count {
+                let beginBit = Int(uncheckedLoadUInt32LE(s1Base, at: sampleIndex << 2))
+                let endBit = Int(uncheckedLoadUInt32LE(s1Base, at: (sampleIndex + 1) << 2))
+                lowBlock = (beginBit + 1) >> 9
+                highBlock = ((endBit - 1) >> 9) + 1
+            }
+            while (lowBlock + 1) < highBlock {
+                let mid = (lowBlock + highBlock) >> 1
+                let midAbs = Int(uncheckedLoadUInt32LE(rBase, at: mid * 12))
+                if midAbs <= rank {
+                    lowBlock = mid
+                } else {
+                    highBlock = mid
+                }
+            }
+
+            let blockOffset = lowBlock * 12
+            let absRank = Int(uncheckedLoadUInt32LE(rBase, at: blockOffset))
+            let localRank = rank - absRank
+            let rel64 = uncheckedLoadUInt64LE(rBase, at: blockOffset + 4)
+
+            let rel4 = Int((rel64 >> 23) & 0x1FF)
+            let (wordInBlock, wordRel): (Int, Int) = if rel4 <= localRank {
+                Self.selectOneUpperHalf(rel64, rel4: rel4, localRank: localRank)
+            } else {
+                Self.selectOneLowerHalf(rel64, localRank: localRank)
+            }
+
+            let wordIndex = (lowBlock << 3) + wordInBlock
+            let wordValue = EliasFanoHighBits.loadWord(uBase, byteCount: unitsByteCount, at: wordIndex)
+            return (wordIndex << 6) + EliasFanoHighBits.selectBitInWord(wordValue, rank: localRank - wordRel)
         }
-        let localRank = rank - Int(wordRanks[low])
-        let wordValue = Self.readWord(units, at: low)
-        return (low * 64) + Self.selectBitInWord(wordValue, rank: localRank)
+        if let fallback = fallbackIndex {
+            return fallback.select1(rank)
+        }
+        return 0
+    }
+
+    @inline(__always)
+    private static func selectOneUpperHalf(_ rel64: UInt64, rel4: Int, localRank: Int) -> (Int, Int) {
+        let rel6 = Int((rel64 >> 41) & 0x1FF)
+        if rel6 <= localRank {
+            let rel7 = Int((rel64 >> 50) & 0x1FF)
+            if rel7 <= localRank {
+                return (7, rel7)
+            }
+            return (6, rel6)
+        }
+        let rel5 = Int((rel64 >> 32) & 0x1FF)
+        if rel5 <= localRank {
+            return (5, rel5)
+        }
+        return (4, rel4)
+    }
+
+    @inline(__always)
+    private static func selectOneLowerHalf(_ rel64: UInt64, localRank: Int) -> (Int, Int) {
+        let rel2 = Int((rel64 >> 7) & 0xFF)
+        if rel2 <= localRank {
+            let rel3 = Int((rel64 >> 15) & 0xFF)
+            if rel3 <= localRank {
+                return (3, rel3)
+            }
+            return (2, rel2)
+        }
+        let rel1 = Int(rel64 & 0x7F)
+        if rel1 <= localRank {
+            return (1, rel1)
+        }
+        return (0, 0)
     }
 
     /// Bit index of the `rank`-th 0-bit (0-indexed).
     @inline(__always)
     func select0(_ rank: Int) -> Int {
-        var low = 0
-        var high = wordRanks.count - 1
-        while (low + 1) < high {
-            let mid = (low + high) >> 1
-            let zerosBeforeMid = (mid * 64) - Int(wordRanks[mid])
-            if zerosBeforeMid <= rank {
-                low = mid
-            } else {
-                high = mid
+        if let rBase = ranksBase, let uBase = unitsBase {
+            let sampleIndex = rank >> 9
+            if let s0Base = select0sBase, sampleIndex < select0Count {
+                if (rank & 511) == 0 {
+                    return Int(uncheckedLoadUInt32LE(s0Base, at: sampleIndex << 2))
+                }
             }
+            var lowBlock = 0
+            var highBlock = rankBlockCount - 1
+            if let s0Base = select0sBase, (sampleIndex + 1) < select0Count {
+                let beginBit = Int(uncheckedLoadUInt32LE(s0Base, at: sampleIndex << 2))
+                let endBit = Int(uncheckedLoadUInt32LE(s0Base, at: (sampleIndex + 1) << 2))
+                lowBlock = (beginBit + 1) >> 9
+                highBlock = ((endBit - 1) >> 9) + 1
+            }
+            while (lowBlock + 1) < highBlock {
+                let mid = (lowBlock + highBlock) >> 1
+                let zerosBeforeMid = (mid << 9) - Int(uncheckedLoadUInt32LE(rBase, at: mid * 12))
+                if zerosBeforeMid <= rank {
+                    lowBlock = mid
+                } else {
+                    highBlock = mid
+                }
+            }
+
+            let blockOffset = lowBlock * 12
+            let absOnes = Int(uncheckedLoadUInt32LE(rBase, at: blockOffset))
+            let localZeroRank = rank - ((lowBlock << 9) - absOnes)
+            let rel64 = uncheckedLoadUInt64LE(rBase, at: blockOffset + 4)
+
+            let zeroRel4 = 256 - Int((rel64 >> 23) & 0x1FF)
+            let (wordInBlock, wordZeroRel): (Int, Int) = if zeroRel4 <= localZeroRank {
+                Self.selectZeroUpperHalf(rel64, zeroRel4: zeroRel4, localZeroRank: localZeroRank)
+            } else {
+                Self.selectZeroLowerHalf(rel64, localZeroRank: localZeroRank)
+            }
+
+            let wordIndex = (lowBlock << 3) + wordInBlock
+            let invertedWord = ~EliasFanoHighBits.loadWord(uBase, byteCount: unitsByteCount, at: wordIndex)
+            return (wordIndex << 6) + EliasFanoHighBits.selectBitInWord(invertedWord, rank: localZeroRank - wordZeroRel)
         }
-        let zerosBeforeLow = (low * 64) - Int(wordRanks[low])
-        let localRank = rank - zerosBeforeLow
-        let invertedWord = ~Self.readWord(units, at: low)
-        return (low * 64) + Self.selectBitInWord(invertedWord, rank: localRank)
+        if let fallback = fallbackIndex {
+            return fallback.select0(rank)
+        }
+        return 0
     }
 
     @inline(__always)
-    private static func selectBitInWord(_ initialWord: UInt64, rank: Int) -> Int {
-        var wordValue = initialWord
-        var remaining = rank
-        while remaining != 0 {
-            wordValue &= (wordValue &- 1)
-            remaining -= 1
+    private static func selectZeroUpperHalf(
+        _ rel64: UInt64,
+        zeroRel4: Int,
+        localZeroRank: Int
+    ) -> (Int, Int) {
+        let zeroRel6 = 384 - Int((rel64 >> 41) & 0x1FF)
+        if zeroRel6 <= localZeroRank {
+            let zeroRel7 = 448 - Int((rel64 >> 50) & 0x1FF)
+            if zeroRel7 <= localZeroRank {
+                return (7, zeroRel7)
+            }
+            return (6, zeroRel6)
         }
-        return wordValue.trailingZeroBitCount
+        let zeroRel5 = 320 - Int((rel64 >> 32) & 0x1FF)
+        if zeroRel5 <= localZeroRank {
+            return (5, zeroRel5)
+        }
+        return (4, zeroRel4)
+    }
+
+    @inline(__always)
+    private static func selectZeroLowerHalf(_ rel64: UInt64, localZeroRank: Int) -> (Int, Int) {
+        let zeroRel2 = 128 - Int((rel64 >> 7) & 0xFF)
+        if zeroRel2 <= localZeroRank {
+            let zeroRel3 = 192 - Int((rel64 >> 15) & 0xFF)
+            if zeroRel3 <= localZeroRank {
+                return (3, zeroRel3)
+            }
+            return (2, zeroRel2)
+        }
+        let zeroRel1 = 64 - Int(rel64 & 0x7F)
+        if zeroRel1 <= localZeroRank {
+            return (1, zeroRel1)
+        }
+        return (0, 0)
     }
 }
 
@@ -178,13 +360,16 @@ struct MarisaReader {
         let units = try readVector()
         let bitSize = try readUInt32()
         let onesCount = try readUInt32()
-        try skipVector()
-        try skipVector()
-        try skipVector()
+        let mappedRanks = try readVector()
+        let mappedSelect0s = try readVector()
+        let mappedSelect1s = try readVector()
         return MarisaBitVector(
             units: units,
             size: bitSize,
-            onesCount: onesCount
+            onesCount: onesCount,
+            mappedRanks: mappedRanks,
+            mappedSelect1s: mappedSelect1s,
+            mappedSelect0s: mappedSelect0s
         )
     }
 }
@@ -193,13 +378,42 @@ struct MarisaReader {
 struct MarisaFlatVector: @unchecked Sendable {
     let units: UnsafeRawBufferPointer
     let valueBitWidth: Int
+    private let unitsBase: UnsafeRawPointer?
+    private let unitsByteCount: Int
+    private let valueMask: UInt64
+
+    init(units: UnsafeRawBufferPointer, valueBitWidth: Int) {
+        self.units = units
+        self.valueBitWidth = valueBitWidth
+        self.unitsBase = units.baseAddress
+        self.unitsByteCount = units.count
+        self.valueMask = if valueBitWidth == 0 {
+            0
+        } else {
+            if 64 <= valueBitWidth { UInt64.max } else { (UInt64(1) << UInt64(valueBitWidth)) - 1 }
+        }
+    }
 
     @inline(__always)
     func value(at index: Int) -> Int {
-        Int(
-            readBits(
-                units,
-                bitOffset: index * valueBitWidth,
+        if valueBitWidth == 0 {
+            return 0
+        }
+        guard let base = unitsBase else {
+            return 0
+        }
+        let bitOffset = index * valueBitWidth
+        let firstByte = bitOffset >> 3
+        let bitInByte = bitOffset & 7
+        if (firstByte + 8) <= unitsByteCount && (bitInByte + valueBitWidth) <= 64 {
+            let window = uncheckedLoadUInt64LE(base, at: firstByte)
+            return Int((window >> UInt64(bitInByte)) & valueMask)
+        }
+        return Int(
+            uncheckedReadBits(
+                base,
+                byteCount: unitsByteCount,
+                bitOffset: bitOffset,
                 width: valueBitWidth
             )
         )
@@ -209,12 +423,11 @@ struct MarisaFlatVector: @unchecked Sendable {
 struct MarisaSearchState {
     var queryPosition: Int
     var nodeID: Int
-    var restoredKey: [UInt8]
 
+    @inline(__always)
     init() {
         self.queryPosition = 0
         self.nodeID = 0
-        self.restoredKey = []
     }
 }
 
@@ -224,21 +437,55 @@ struct MarisaLevel: @unchecked Sendable {
     let terminals: MarisaBitVector
     let links: MarisaBitVector
     let bases: UnsafeRawBufferPointer
+    let basesBase: UnsafeRawPointer?
     let extras: MarisaFlatVector
     let tail: UnsafeRawBufferPointer
+    let tailBase: UnsafeRawPointer?
     let tailEnds: MarisaBitVector?
     let nextLevelIndex: Int?
     let numL1Nodes: Int
 
+    init(
+        louds: MarisaBitVector,
+        terminals: MarisaBitVector,
+        links: MarisaBitVector,
+        bases: UnsafeRawBufferPointer,
+        extras: MarisaFlatVector,
+        tail: UnsafeRawBufferPointer,
+        tailEnds: MarisaBitVector?,
+        nextLevelIndex: Int?,
+        numL1Nodes: Int
+    ) {
+        self.louds = louds
+        self.terminals = terminals
+        self.links = links
+        self.bases = bases
+        self.basesBase = bases.baseAddress
+        self.extras = extras
+        self.tail = tail
+        self.tailBase = tail.baseAddress
+        self.tailEnds = tailEnds
+        self.nextLevelIndex = nextLevelIndex
+        self.numL1Nodes = numL1Nodes
+    }
+
+    @inline(__always)
+    func baseByte(at node: Int) -> UInt8 {
+        guard let base = basesBase else {
+            return 0
+        }
+        return base.load(fromByteOffset: node, as: UInt8.self)
+    }
+
     @inline(__always)
     func linkTarget(for node: Int) -> Int {
         let rank = links.rank1(node)
-        return Int(bases[node]) | (extras.value(at: rank) * 256)
+        return Int(baseByte(at: node)) | (extras.value(at: rank) << 8)
     }
 
     @inline(__always)
     func linkTargetWithRank(for node: Int, linkRank: Int) -> Int {
-        Int(bases[node]) | (extras.value(at: linkRank) * 256)
+        Int(baseByte(at: node)) | (extras.value(at: linkRank) << 8)
     }
 }
 
@@ -341,9 +588,24 @@ struct MarisaTrie: Sendable {
 
     func lookupRaw(_ query: UnsafeRawBufferPointer) -> Int? {
         let top = levels[rootLevelIndex]
+        let queryCount = query.count
+        if queryCount == 0 {
+            if top.terminals.bit(at: 0) != true {
+                return nil
+            }
+            return top.terminals.rank1(0)
+        }
+        guard let queryBase = query.baseAddress else {
+            return nil
+        }
         var state = MarisaSearchState()
-        while state.queryPosition < query.count {
-            if findChild(inLevel: rootLevelIndex, query: query, state: &state) != true {
+        while state.queryPosition < queryCount {
+            if findChild(
+                inLevel: rootLevelIndex,
+                queryBase: queryBase,
+                queryCount: queryCount,
+                state: &state
+            ) != true {
                 return nil
             }
         }
@@ -357,12 +619,21 @@ struct MarisaTrie: Sendable {
     func commonPrefixSearch(_ query: UnsafeRawBufferPointer) -> [(length: Int, id: Int)] {
         let top = levels[rootLevelIndex]
         var matches: [(length: Int, id: Int)] = []
-        var state = MarisaSearchState()
         if top.terminals.bit(at: 0) {
             matches.append((length: 0, id: top.terminals.rank1(0)))
         }
-        while state.queryPosition < query.count {
-            if findChild(inLevel: rootLevelIndex, query: query, state: &state) != true {
+        let queryCount = query.count
+        guard 0 < queryCount, let queryBase = query.baseAddress else {
+            return matches
+        }
+        var state = MarisaSearchState()
+        while state.queryPosition < queryCount {
+            if findChild(
+                inLevel: rootLevelIndex,
+                queryBase: queryBase,
+                queryCount: queryCount,
+                state: &state
+            ) != true {
                 return matches
             }
             if top.terminals.bit(at: state.nodeID) {
@@ -381,34 +652,35 @@ struct MarisaTrie: Sendable {
     /// Reconstructs the UTF-8 byte sequence of the key with `id`.
     func reverseLookup(_ id: Int) -> [UInt8] {
         let top = levels[rootLevelIndex]
-        var state = MarisaSearchState()
-        state.nodeID = top.terminals.select1(id)
-        if state.nodeID == 0 {
+        var nodeID = top.terminals.select1(id)
+        if nodeID == 0 {
             return []
         }
+        var restoredKey: [UInt8] = []
         while true {
-            if top.links.bit(at: state.nodeID) {
-                let startCount = state.restoredKey.count
+            if top.links.bit(at: nodeID) {
+                let startCount = restoredKey.count
                 restoreLink(
                     inLevel: rootLevelIndex,
-                    state: &state,
-                    link: top.linkTarget(for: state.nodeID)
+                    restoredKey: &restoredKey,
+                    link: top.linkTarget(for: nodeID)
                 )
-                state.restoredKey[startCount...].reverse()
+                restoredKey[startCount...].reverse()
             } else {
-                state.restoredKey.append(top.bases[state.nodeID])
+                restoredKey.append(top.baseByte(at: nodeID))
             }
-            if state.nodeID <= top.numL1Nodes {
-                state.restoredKey.reverse()
-                return state.restoredKey
+            if nodeID <= top.numL1Nodes {
+                restoredKey.reverse()
+                return restoredKey
             }
-            state.nodeID = top.louds.select1(state.nodeID) - state.nodeID - 1
+            nodeID = top.louds.select1(nodeID) - nodeID - 1
         }
     }
 
     private func findChild(
         inLevel levelIndex: Int,
-        query: UnsafeRawBufferPointer,
+        queryBase: UnsafeRawPointer,
+        queryCount: Int,
         state: inout MarisaSearchState
     ) -> Bool {
         let level = levels[levelIndex]
@@ -416,7 +688,11 @@ struct MarisaTrie: Sendable {
         if level.louds.bit(at: loudsPosition) != true {
             return false
         }
+        guard let basesBase = level.basesBase else {
+            return false
+        }
         state.nodeID = loudsPosition - state.nodeID - 1
+        let targetByte = queryBase.load(fromByteOffset: state.queryPosition, as: UInt8.self)
         var linkRank = -1
         repeat {
             if level.links.bit(at: state.nodeID) {
@@ -430,14 +706,20 @@ struct MarisaTrie: Sendable {
                     for: state.nodeID,
                     linkRank: linkRank
                 )
-                if matchLink(inLevel: levelIndex, query: query, state: &state, link: target) {
+                if matchLink(
+                    inLevel: levelIndex,
+                    queryBase: queryBase,
+                    queryCount: queryCount,
+                    state: &state,
+                    link: target
+                ) {
                     return true
                 }
                 if state.queryPosition != beforePosition {
                     return false
                 }
             } else {
-                if level.bases[state.nodeID] == query[state.queryPosition] {
+                if basesBase.load(fromByteOffset: state.nodeID, as: UInt8.self) == targetByte {
                     state.queryPosition += 1
                     return true
                 }
@@ -450,7 +732,8 @@ struct MarisaTrie: Sendable {
 
     private func matchLink(
         inLevel levelIndex: Int,
-        query: UnsafeRawBufferPointer,
+        queryBase: UnsafeRawPointer,
+        queryCount: Int,
         state: inout MarisaSearchState,
         link: Int
     ) -> Bool {
@@ -458,14 +741,16 @@ struct MarisaTrie: Sendable {
         if let nextIndex = level.nextLevelIndex {
             return matchNode(
                 inLevel: nextIndex,
-                query: query,
+                queryBase: queryBase,
+                queryCount: queryCount,
                 state: &state,
                 startNode: link
             )
         }
         return matchTail(
             inLevel: levelIndex,
-            query: query,
+            queryBase: queryBase,
+            queryCount: queryCount,
             state: &state,
             startOffset: link
         )
@@ -473,20 +758,31 @@ struct MarisaTrie: Sendable {
 
     private func matchNode(
         inLevel levelIndex: Int,
-        query: UnsafeRawBufferPointer,
+        queryBase: UnsafeRawPointer,
+        queryCount: Int,
         state: inout MarisaSearchState,
         startNode: Int
     ) -> Bool {
         let level = levels[levelIndex]
+        guard let basesBase = level.basesBase else {
+            return false
+        }
         var node = startNode
         while true {
             if level.links.bit(at: node) {
                 let target = level.linkTarget(for: node)
-                if matchLink(inLevel: levelIndex, query: query, state: &state, link: target) != true {
+                if matchLink(
+                    inLevel: levelIndex,
+                    queryBase: queryBase,
+                    queryCount: queryCount,
+                    state: &state,
+                    link: target
+                ) != true {
                     return false
                 }
             } else {
-                if level.bases[node] == query[state.queryPosition] {
+                let queryByte = queryBase.load(fromByteOffset: state.queryPosition, as: UInt8.self)
+                if basesBase.load(fromByteOffset: node, as: UInt8.self) == queryByte {
                     state.queryPosition += 1
                 } else {
                     return false
@@ -495,7 +791,7 @@ struct MarisaTrie: Sendable {
             if node <= level.numL1Nodes {
                 return true
             }
-            if query.count <= state.queryPosition {
+            if queryCount <= state.queryPosition {
                 return false
             }
             node = level.louds.select1(node) - node - 1
@@ -504,15 +800,21 @@ struct MarisaTrie: Sendable {
 
     private func matchTail(
         inLevel levelIndex: Int,
-        query: UnsafeRawBufferPointer,
+        queryBase: UnsafeRawPointer,
+        queryCount: Int,
         state: inout MarisaSearchState,
         startOffset: Int
     ) -> Bool {
         let level = levels[levelIndex]
+        guard let tailBase = level.tailBase else {
+            return false
+        }
         var offset = startOffset
         if let ends = level.tailEnds {
             repeat {
-                if level.tail[offset] != query[state.queryPosition] {
+                let tailByte = tailBase.load(fromByteOffset: offset, as: UInt8.self)
+                let queryByte = queryBase.load(fromByteOffset: state.queryPosition, as: UInt8.self)
+                if tailByte != queryByte {
                     return false
                 }
                 state.queryPosition += 1
@@ -521,53 +823,62 @@ struct MarisaTrie: Sendable {
                 if isEnd {
                     return true
                 }
-            } while state.queryPosition < query.count
+            } while state.queryPosition < queryCount
             return false
         }
         repeat {
-            if level.tail[offset] != query[state.queryPosition] {
+            let tailByte = tailBase.load(fromByteOffset: offset, as: UInt8.self)
+            let queryByte = queryBase.load(fromByteOffset: state.queryPosition, as: UInt8.self)
+            if tailByte != queryByte {
                 return false
             }
             state.queryPosition += 1
             offset += 1
-            if level.tail[offset] == 0 {
+            if tailBase.load(fromByteOffset: offset, as: UInt8.self) == 0 {
                 return true
             }
-        } while state.queryPosition < query.count
+        } while state.queryPosition < queryCount
         return false
     }
 
     private func restoreLink(
         inLevel levelIndex: Int,
-        state: inout MarisaSearchState,
+        restoredKey: inout [UInt8],
         link: Int
     ) {
         let level = levels[levelIndex]
         if let nextIndex = level.nextLevelIndex {
             restoreNode(
                 inLevel: nextIndex,
-                state: &state,
+                restoredKey: &restoredKey,
                 startNode: link
             )
+            return
+        }
+        guard let tailBase = level.tailBase else {
             return
         }
         var offset = link
         if let ends = level.tailEnds {
             repeat {
-                state.restoredKey.append(level.tail[offset])
+                restoredKey.append(tailBase.load(fromByteOffset: offset, as: UInt8.self))
                 offset += 1
             } while ends.bit(at: offset - 1) != true
             return
         }
-        while level.tail[offset] != 0 {
-            state.restoredKey.append(level.tail[offset])
+        while true {
+            let tailByte = tailBase.load(fromByteOffset: offset, as: UInt8.self)
+            if tailByte == 0 {
+                break
+            }
+            restoredKey.append(tailByte)
             offset += 1
         }
     }
 
     private func restoreNode(
         inLevel levelIndex: Int,
-        state: inout MarisaSearchState,
+        restoredKey: inout [UInt8],
         startNode: Int
     ) {
         let level = levels[levelIndex]
@@ -576,11 +887,11 @@ struct MarisaTrie: Sendable {
             if level.links.bit(at: node) {
                 restoreLink(
                     inLevel: levelIndex,
-                    state: &state,
+                    restoredKey: &restoredKey,
                     link: level.linkTarget(for: node)
                 )
             } else {
-                state.restoredKey.append(level.bases[node])
+                restoredKey.append(level.baseByte(at: node))
             }
             if node <= level.numL1Nodes {
                 return

@@ -211,4 +211,50 @@ struct SuccinctTests {
             }
         }
     }
+
+    // Protects 512-bit block rank boundaries, 256-step select0/select1 sampling, and SIMD16<UInt8> dense 8-bit bucket lookup across multi-window runs.
+    @Test
+    func eliasFanoMultiBlockAndDenseBucketLookup() throws {
+        var keys: [UInt64] = []
+        // Sparse prefix crossing multiple 256-step select0/select1 samples and 512-bit blocks.
+        for step in 0..<300 {
+            keys.append(UInt64(step * 277))
+        }
+        // Dense bucket of 72 elements sharing the same upper bits `(high == 400)` so the run crosses a 64-bit high-bit window and multiple 16-byte SIMD chunks.
+        let denseBucketBase: UInt64 = 400 << 8
+        for idx in 0..<72 {
+            keys.append(denseBucketBase + UInt64(idx * 3))
+        }
+        // Trailing sparse keys after the dense bucket.
+        for step in 0..<60 {
+            keys.append((500 << 8) + UInt64(step * 513))
+        }
+
+        let encoded = TestBinaryBuilders.encodeEliasFano(
+            keys,
+            lowBitWidth: 8
+        )
+        try encoded.withUnsafeBytes { raw in
+            let decoder = try EliasFanoDecoder(bytes: raw)
+            #expect(decoder.count == keys.count)
+            for (expectedIndex, key) in keys.enumerated() {
+                #expect(decoder.value(at: expectedIndex) == key)
+                #expect(decoder.findUInt64(key) == expectedIndex)
+            }
+            // Probe misses before, inside, between SIMD16 chunks, and after the dense bucket.
+            let missingProbes: [UInt64] = [
+                denseBucketBase + 1,
+                denseBucketBase + 2,
+                denseBucketBase + 46,
+                denseBucketBase + 47,
+                denseBucketBase + 95,
+                denseBucketBase + 214,
+                denseBucketBase + 250,
+                (399 << 8) + 12
+            ]
+            for missing in missingProbes {
+                #expect(decoder.findUInt64(missing) == nil)
+            }
+        }
+    }
 }

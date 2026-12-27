@@ -77,4 +77,27 @@ struct URLMatcherTests {
         #expect(urlText.urlTypes[5] == .urlDomain)
         #expect(urlText.urlTypes[17] == .urlPathQueryFragment)
     }
+
+    // Protects 16-byte SIMD trigger pre-filtering across vector/tail boundaries and zero-allocation uniform-case TLD binary search.
+    @Test
+    func prefiltersURLTriggersAndMatchesPackedConfidentTLDs() {
+        #expect(URLMatcher.hasPotentialURLTrigger([]) != true)
+        #expect(URLMatcher.hasPotentialURLTrigger(Array("東京都千代田区永田町一丁目七番一号".utf8)) != true)
+        #expect(URLMatcher.hasPotentialURLTrigger(Array("abcdefghijklmnopqrstuvwxyz0123456789".utf8)) != true)
+        #expect(URLMatcher.hasPotentialURLTrigger(Array(".abcdefghijklmno".utf8)))
+        #expect(URLMatcher.hasPotentialURLTrigger(Array("abcdefghijklmno:".utf8)))
+        #expect(URLMatcher.hasPotentialURLTrigger(Array("abcdefghijklmnop-q".utf8)))
+
+        let lowerScalars = "example.museum".unicodeScalars.map(\.value)
+        #expect(URLMatcher.isConfidentTLDScalars(lowerScalars, from: 8, to: 14))
+        let upperScalars = "EXAMPLE.GOOGLE".unicodeScalars.map(\.value)
+        #expect(URLMatcher.isConfidentTLDScalars(upperScalars, from: 8, to: 14))
+        let mixedScalars = "example.Com".unicodeScalars.map(\.value)
+        #expect(URLMatcher.isConfidentTLDScalars(mixedScalars, from: 8, to: 11) != true)
+        #expect(URLMatcher.isConfidentTLD("jp"))
+        #expect(URLMatcher.isConfidentTLD("JP"))
+        #expect(URLMatcher.isConfidentTLD("Jp") != true)
+        #expect(URLMatcher.isConfidentTLD("a") != true)
+        #expect(URLMatcher.isConfidentTLD("longtldname") != true)
+    }
 }

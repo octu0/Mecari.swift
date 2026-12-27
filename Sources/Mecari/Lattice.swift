@@ -39,32 +39,223 @@ struct MecariText: Sendable {
     let urlTypes: [URLSpanType]
 
     init(_ text: String) {
-        var builtScalars: [UInt32] = []
-        var builtUTF8: [UInt8] = []
+        var mutableText = text
+        let builtUTF8: [UInt8] = mutableText.withUTF8 { srcBuffer in
+            let byteCount = srcBuffer.count
+            if byteCount == 0 {
+                return []
+            }
+            guard let srcBase = srcBuffer.baseAddress else {
+                return []
+            }
+            return Array<UInt8>(unsafeUninitializedCapacity: byteCount) { dstBuffer, initializedCount in
+                if let dstBase = dstBuffer.baseAddress {
+                    dstBase.update(from: srcBase, count: byteCount)
+                }
+                initializedCount = byteCount
+            }
+        }
+
+        let byteCount = builtUTF8.count
+        if byteCount == 0 {
+            self.scalars = []
+            self.utf8 = []
+            self.offsets = [0]
+            self.categories = [CharCategory.other]
+            self.properties = []
+            self.urlTypes = []
+            return
+        }
+
+        let capacity = byteCount + 1
         var builtOffsets: [Int] = []
         var builtCategories: [UInt8] = []
         var builtProperties: [CodePointProperties] = []
-
-        for scalar in text.unicodeScalars {
-            builtOffsets.append(builtUTF8.count)
-            builtScalars.append(scalar.value)
-            UTF8.encode(scalar) { builtUTF8.append($0) }
-            let prop = UnicodeTable.propertiesOfScalar(scalar)
-            builtProperties.append(prop)
-            builtCategories.append(prop.featureCategory())
+        let builtScalars = Array<UInt32>(unsafeUninitializedCapacity: capacity) { scalarsBuf, scalarsCount in
+            var decodedCount = 0
+            builtOffsets = Array<Int>(unsafeUninitializedCapacity: capacity) { offsetsBuf, offsetsCount in
+                builtCategories = Array<UInt8>(unsafeUninitializedCapacity: capacity) { categoriesBuf, categoriesCount in
+                    builtProperties = Array<CodePointProperties>(unsafeUninitializedCapacity: capacity) { propertiesBuf, propertiesCount in
+                        decodedCount = Self.decodeAllUTF8(
+                            utf8: builtUTF8,
+                            scalarsBuf: scalarsBuf,
+                            offsetsBuf: offsetsBuf,
+                            categoriesBuf: categoriesBuf,
+                            propertiesBuf: propertiesBuf
+                        )
+                        propertiesCount = decodedCount
+                    }
+                    categoriesCount = decodedCount + 1
+                }
+                offsetsCount = decodedCount + 1
+            }
+            scalarsCount = decodedCount
         }
-        builtOffsets.append(builtUTF8.count)
-        builtCategories.append(CharCategory.other)
 
         self.scalars = builtScalars
         self.utf8 = builtUTF8
         self.offsets = builtOffsets
         self.categories = builtCategories
         self.properties = builtProperties
-        self.urlTypes = URLMatcher.buildCodePointURLTypes(
-            scalars: builtScalars,
-            properties: builtProperties
-        )
+        self.urlTypes = if URLMatcher.hasPotentialURLTrigger(builtUTF8) {
+            URLMatcher.buildCodePointURLTypes(
+                scalars: builtScalars,
+                properties: builtProperties
+            )
+        } else {
+            []
+        }
+    }
+
+    @inline(__always)
+    private static func writeASCIIScalar(
+        byte: UInt8,
+        byteOffset: Int,
+        outIndex: Int,
+        bmpPtr: UnsafePointer<UInt64>,
+        scalarsOut: UnsafeMutablePointer<UInt32>,
+        offsetsOut: UnsafeMutablePointer<Int>,
+        categoriesOut: UnsafeMutablePointer<UInt8>,
+        propertiesOut: UnsafeMutablePointer<CodePointProperties>
+    ) {
+        let cp = Int(byte)
+        let packed = bmpPtr[cp]
+        scalarsOut[outIndex] = UInt32(cp)
+        offsetsOut[outIndex] = byteOffset
+        propertiesOut[outIndex] = CodePointProperties(packed: packed)
+        categoriesOut[outIndex] = UInt8((packed >> 35) & 0x3F) + 65
+    }
+
+    private static func decodeAllUTF8(
+        utf8: [UInt8],
+        scalarsBuf: UnsafeMutableBufferPointer<UInt32>,
+        offsetsBuf: UnsafeMutableBufferPointer<Int>,
+        categoriesBuf: UnsafeMutableBufferPointer<UInt8>,
+        propertiesBuf: UnsafeMutableBufferPointer<CodePointProperties>
+    ) -> Int {
+        guard let scalarsOut = scalarsBuf.baseAddress,
+              let offsetsOut = offsetsBuf.baseAddress,
+              let categoriesOut = categoriesBuf.baseAddress,
+              let propertiesOut = propertiesBuf.baseAddress else {
+            return 0
+        }
+        return utf8.withUnsafeBufferPointer { utf8Buf in
+            guard let utf8Ptr = utf8Buf.baseAddress else {
+                offsetsOut[0] = 0
+                categoriesOut[0] = CharCategory.other
+                return 0
+            }
+            return UnicodeTable.withBMPTablePointer { bmpPtr in
+                decodeUTF8Stream(
+                    utf8Ptr: utf8Ptr,
+                    byteCount: utf8Buf.count,
+                    bmpPtr: bmpPtr,
+                    scalarsOut: scalarsOut,
+                    offsetsOut: offsetsOut,
+                    categoriesOut: categoriesOut,
+                    propertiesOut: propertiesOut
+                )
+            }
+        }
+    }
+
+    private static func decodeUTF8Stream(
+        utf8Ptr: UnsafePointer<UInt8>,
+        byteCount: Int,
+        bmpPtr: UnsafePointer<UInt64>,
+        scalarsOut: UnsafeMutablePointer<UInt32>,
+        offsetsOut: UnsafeMutablePointer<Int>,
+        categoriesOut: UnsafeMutablePointer<UInt8>,
+        propertiesOut: UnsafeMutablePointer<CodePointProperties>
+    ) -> Int {
+        let rawUTF8 = UnsafeRawPointer(utf8Ptr)
+        let highBitMask = SIMD16<UInt8>(repeating: 0x80)
+        var byteIndex = 0
+        var outIndex = 0
+
+        while byteIndex < byteCount {
+            let b0 = utf8Ptr[byteIndex]
+            if b0 < 0x80 {
+                while (byteIndex + 16) <= byteCount {
+                    let chunk = rawUTF8.loadUnaligned(
+                        fromByteOffset: byteIndex,
+                        as: SIMD16<UInt8>.self
+                    )
+                    if (chunk & highBitMask) != .zero {
+                        break
+                    }
+                    writeASCIIScalar(byte: chunk[0], byteOffset: byteIndex + 0, outIndex: outIndex + 0, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[1], byteOffset: byteIndex + 1, outIndex: outIndex + 1, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[2], byteOffset: byteIndex + 2, outIndex: outIndex + 2, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[3], byteOffset: byteIndex + 3, outIndex: outIndex + 3, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[4], byteOffset: byteIndex + 4, outIndex: outIndex + 4, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[5], byteOffset: byteIndex + 5, outIndex: outIndex + 5, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[6], byteOffset: byteIndex + 6, outIndex: outIndex + 6, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[7], byteOffset: byteIndex + 7, outIndex: outIndex + 7, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[8], byteOffset: byteIndex + 8, outIndex: outIndex + 8, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[9], byteOffset: byteIndex + 9, outIndex: outIndex + 9, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[10], byteOffset: byteIndex + 10, outIndex: outIndex + 10, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[11], byteOffset: byteIndex + 11, outIndex: outIndex + 11, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[12], byteOffset: byteIndex + 12, outIndex: outIndex + 12, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[13], byteOffset: byteIndex + 13, outIndex: outIndex + 13, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[14], byteOffset: byteIndex + 14, outIndex: outIndex + 14, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    writeASCIIScalar(byte: chunk[15], byteOffset: byteIndex + 15, outIndex: outIndex + 15, bmpPtr: bmpPtr, scalarsOut: scalarsOut, offsetsOut: offsetsOut, categoriesOut: categoriesOut, propertiesOut: propertiesOut)
+                    byteIndex += 16
+                    outIndex += 16
+                }
+                while byteIndex < byteCount && utf8Ptr[byteIndex] < 0x80 {
+                    writeASCIIScalar(
+                        byte: utf8Ptr[byteIndex],
+                        byteOffset: byteIndex,
+                        outIndex: outIndex,
+                        bmpPtr: bmpPtr,
+                        scalarsOut: scalarsOut,
+                        offsetsOut: offsetsOut,
+                        categoriesOut: categoriesOut,
+                        propertiesOut: propertiesOut
+                    )
+                    byteIndex += 1
+                    outIndex += 1
+                }
+                continue
+            }
+
+            if b0 < 0xF0 {
+                let cp: Int = if 0xE0 <= b0 {
+                    ((Int(b0) & 0x0F) << 12)
+                        | ((Int(utf8Ptr[byteIndex + 1]) & 0x3F) << 6)
+                        | (Int(utf8Ptr[byteIndex + 2]) & 0x3F)
+                } else {
+                    ((Int(b0) & 0x1F) << 6)
+                        | (Int(utf8Ptr[byteIndex + 1]) & 0x3F)
+                }
+                let step: Int = if 0xE0 <= b0 { 3 } else { 2 }
+                let packed = bmpPtr[cp]
+                scalarsOut[outIndex] = UInt32(cp)
+                offsetsOut[outIndex] = byteIndex
+                propertiesOut[outIndex] = CodePointProperties(packed: packed)
+                categoriesOut[outIndex] = UInt8((packed >> 35) & 0x3F) + 65
+                byteIndex += step
+                outIndex += 1
+                continue
+            }
+
+            let cp = ((UInt32(b0) & 0x07) << 18)
+                | ((UInt32(utf8Ptr[byteIndex + 1]) & 0x3F) << 12)
+                | ((UInt32(utf8Ptr[byteIndex + 2]) & 0x3F) << 6)
+                | (UInt32(utf8Ptr[byteIndex + 3]) & 0x3F)
+            let prop = UnicodeTable.properties(of: cp)
+            scalarsOut[outIndex] = cp
+            offsetsOut[outIndex] = byteIndex
+            propertiesOut[outIndex] = prop
+            categoriesOut[outIndex] = prop.featureCategory()
+            byteIndex += 4
+            outIndex += 1
+        }
+
+        offsetsOut[outIndex] = byteCount
+        categoriesOut[outIndex] = CharCategory.other
+        return outIndex
     }
 
     @inline(__always)
