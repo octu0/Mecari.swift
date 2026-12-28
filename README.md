@@ -4,7 +4,7 @@ A Swift port of the [google/mecari](https://github.com/google/mecari) inference 
 
 - **Model compatibility**: Supports the 7 `.bin` models distributed by `google/mecari` (`MJL0`, `MJLL`, `FTK0`, and `PronAlignerDataFbs`), matching the upstream release tag implementation.
 - **Memory-mapped inference**: The `Mecari` library has no external package dependencies or network operations, reading local `.bin` files via `mmap` (`EliasFanoDecoder`, two-way set-associative `FeatureLookupCache`, and `AccentEdgeWeightCache`).
-- **Model download tooling**: Includes `mecari-cli` and the `DownloadMecariModels` SwiftPM command plugin to download model files from GitHub Releases and verify checksums against `SHA256SUMS.txt`.
+- **Model download tooling**: Includes `MecariCLI` and the `DownloadMecariModels` SwiftPM command plugin to download model files from GitHub Releases and verify checksums against `SHA256SUMS.txt`.
 
 ---
 
@@ -28,7 +28,7 @@ Add `Mecari.swift` to your `Package.swift` dependencies:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/octu0/Mecari.swift.git", from: "2026.1226.0")
+    .package(url: "https://github.com/octu0/Mecari.swift.git", from: "2026.1226.1")
 ]
 ```
 
@@ -47,13 +47,13 @@ Then add `Mecari` to your target dependencies:
 
 ## Downloading Pretrained Models
 
-Pretrained model weights are distributed on [google/mecari Releases](https://github.com/google/mecari/releases). The SwiftPM plugin and `mecari-cli` verify downloaded files against `SHA256SUMS.txt`.
+Pretrained model weights are distributed on [google/mecari Releases](https://github.com/google/mecari/releases). The SwiftPM plugin and `MecariCLI` verify downloaded files against `SHA256SUMS.txt`.
 
 ### 1. SwiftPM Command Plugin
 
 ```bash
 swift package \
-  --allow-network-connections all \
+  --allow-network-connections all:443 \
   --allow-writing-to-package-directory \
   download-mecari-models \
   --output Models
@@ -63,7 +63,7 @@ To download specific models, pass `--model` (`prons`, `readings`, `tenji`, `pron
 
 ```bash
 swift package \
-  --allow-network-connections all \
+  --allow-network-connections all:443 \
   --allow-writing-to-package-directory \
   download-mecari-models \
   --model prons_pitch \
@@ -71,10 +71,10 @@ swift package \
   --output Models
 ```
 
-### 2. `mecari-cli`
+### 2. `MecariCLI`
 
 ```bash
-swift run mecari-cli download --output Models
+swift run MecariCLI download --output Models
 ```
 
 ---
@@ -141,22 +141,48 @@ let matched = FuzzyPronMatch.isEquivalent("おうさま", "おーさま")
 
 ---
 
-## CLI Usage (`mecari-cli`)
+## Mecari.swift Extensions
+
+### Lattice Reading Candidates (`MecariAnalyzer.analyzeCandidates`)
+
+Upstream `mecari` returns a single Viterbi best path per input. In Japanese, expressions such as `抱いて` share the same kanji surface across distinct readings (`だいて` and `いだいて`) whose relative ranking may not change from surrounding text alone.
+
+`Mecari.swift` adds `MecariAnalyzer.analyzeCandidates(_:maxCount:)`, which traverses the scored lattice and returns up to `maxCount` distinct Hiragana readings paired with their path scores (`MecariCandidate`) in descending score order. Paths that produce the same Hiragana reading under different token segmentations are merged under the highest-scoring path.
+
+```swift
+import Mecari
+
+let analyzer = try MecariAnalyzer(modelPath: "Models/mecari_readings.bin")
+let candidates = analyzer.analyzeCandidates("抱いて", maxCount: 5)
+for candidate in candidates {
+    print("\(candidate.reading)\t\(candidate.score)")
+}
+// だいて	-10.707592
+// いだいて	-10.770433
+// かかえいて	-12.939013
+```
+
+---
+
+## CLI Usage (`MecariCLI`)
 
 ```bash
 # Analyze text (format: reading | katakana | mcorpus | ltsv | tsv)
-swift run mecari-cli analyze --model Models/mecari_prons_pitch.bin --format mcorpus "今日は天気がいいですか？"
-swift run mecari-cli analyze --model Models/mecari_readings_pitch.bin --format ltsv "今日は天気がいいですか？"
+swift run MecariCLI analyze --model Models/mecari_prons_pitch.bin --format mcorpus "今日は天気がいいですか？"
+swift run MecariCLI analyze --model Models/mecari_readings_pitch.bin --format ltsv "今日は天気がいいですか？"
+
+# List ranked reading candidates and path scores (Mecari.swift extension)
+swift run MecariCLI candidates --model Models/mecari_readings.bin --max-count 5 "抱いて"
 
 # Transliterate foreign words to Hiragana
-swift run mecari-cli transliterate --model Models/mecari_foreign_to_kana.bin "world"
+swift run MecariCLI transliterate --model Models/mecari_foreign_to_kana.bin "world"
 
 # Align characters and moras (pass --robust to allow unknown kanji spans)
-swift run mecari-cli align-pron --model Models/mecari_pron_aligner.bin $'東京\tとうきょう'
+swift run MecariCLI align-pron --model Models/mecari_pron_aligner.bin $'東京\tとうきょう'
 
 # Convert readings (mode: tts | tenji | ha-to-wa | furigana)
-swift run mecari-cli convert-pron --model Models/mecari_pron_aligner.bin --mode tts $'武井\tたけー'
-swift run mecari-cli convert-pron --model Models/mecari_pron_aligner.bin --mode furigana $'この話は可笑しい\tこのはなしわおかしー'
+swift run MecariCLI convert-pron --model Models/mecari_pron_aligner.bin --mode tts $'武井\tたけー'
+swift run MecariCLI convert-pron --model Models/mecari_pron_aligner.bin --mode furigana $'この話は可笑しい\tこのはなしわおかしー'
 ```
 
 ---

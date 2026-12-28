@@ -41,6 +41,21 @@ enum MecariCLIMain {
                 let tokens = analyzer.analyze(line)
                 print(MCorpusFormatter.format(tokens, as: format))
             }
+        case .candidates(let modelPath, let maxCount, let inputs):
+            let analyzer = try MecariAnalyzer(modelPath: modelPath)
+            let lines = resolveLines(inputs)
+            for (lineIndex, line) in lines.enumerated() {
+                if 0 < lineIndex {
+                    print("")
+                }
+                let candidates = analyzer.analyzeCandidates(
+                    line,
+                    maxCount: maxCount
+                )
+                for candidate in candidates {
+                    print("\(candidate.reading)\t\(candidate.score)")
+                }
+            }
         case .transliterate(let modelPath, let words):
             let model = try ForeignToKanaModel(modelPath: modelPath)
             let items = resolveLines(words)

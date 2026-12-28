@@ -44,6 +44,20 @@ public struct MecariToken: Equatable, Sendable {
     }
 }
 
+/// Ranked Hiragana reading candidate and total linear lattice path score.
+public struct MecariCandidate: Equatable, Sendable {
+    public let reading: String
+    public let score: Float
+
+    public init(
+        reading: String,
+        score: Float
+    ) {
+        self.reading = reading
+        self.score = score
+    }
+}
+
 /// Japanese pronunciation, reading, Tenji, and pitch-accent analyzer (`MJL0` and `MJLL`).
 public struct MecariAnalyzer: Sendable {
     private let file: MappedFile
@@ -176,13 +190,29 @@ public struct MecariAnalyzer: Sendable {
         }
     }
 
+    /// Enumerates up to `maxCount` distinct Hiragana reading candidates from the scored lattice in descending path-score order.
+    public func analyzeCandidates(
+        _ line: String,
+        maxCount: Int
+    ) -> [MecariCandidate] {
+        if maxCount <= 0 {
+            return []
+        }
+        let normalized = InputNormalization.normalize(line)
+        if normalized.isEmpty {
+            return []
+        }
+        let lattice = buildFullyScoredLattice(normalized)
+        return lattice.decodeCandidates(maxCount: maxCount)
+    }
+
     /// Formats every lattice node, score, best-path flag, and matched feature key for C++ reference comparison.
     package func dumpLattice(_ line: String) -> String {
         let normalized = InputNormalization.normalize(line)
         if normalized.isEmpty {
             return "#S\t\n"
         }
-        var lattice = buildScoredLatticeForDump(normalized)
+        var lattice = buildFullyScoredLattice(normalized)
         let bestSet = Set(lattice.decode())
         let global = features.analyzeGlobal(lattice)
         var output = "#S\t\(normalized)\n"
@@ -228,7 +258,7 @@ public struct MecariAnalyzer: Sendable {
         return populatedLattice
     }
 
-    private func buildScoredLatticeForDump(_ normalized: String) -> Lattice {
+    private func buildFullyScoredLattice(_ normalized: String) -> Lattice {
         var populatedLattice = buildPopulatedLattice(normalized)
         features.scoreAll(&populatedLattice)
         return populatedLattice

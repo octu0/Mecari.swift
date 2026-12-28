@@ -410,6 +410,19 @@ struct LatticeNode: Sendable {
         }
         return output
     }
+
+    func cleanReadingPiece() -> String {
+        var joined = ""
+        for part in parts {
+            let pron = part.pron
+            if pron.isEmpty != true && SpecialPron.isSpecial(pron) != true {
+                for scalar in pron.unicodeScalars where scalar.value != 0x20 {
+                    joined.unicodeScalars.append(scalar)
+                }
+            }
+        }
+        return joined
+    }
 }
 
 /// Value-type Japanese lattice supporting predecessor edge constraints, geminate edge removal, and Viterbi decoding.
@@ -679,5 +692,363 @@ struct Lattice: Sendable {
             return []
         }
         return reversedPath.reversed()
+    }
+}
+
+/// Associative right-to-left reading accumulator preserving inter-word spaces while suppressing leading or silence-adjacent spaces.
+private struct ReadingSuffixState {
+    let reading: String
+    let firstNonEmptyHasSpace: Bool
+
+    static func prepend(
+        piece: String,
+        hasSpace: Bool,
+        onto suffix: ReadingSuffixState
+    ) -> ReadingSuffixState {
+        if piece.isEmpty {
+            return suffix
+        }
+        if suffix.reading.isEmpty {
+            return ReadingSuffixState(
+                reading: piece,
+                firstNonEmptyHasSpace: hasSpace
+            )
+        }
+        let combined: String = if suffix.firstNonEmptyHasSpace {
+            piece + " " + suffix.reading
+        } else {
+            piece + suffix.reading
+        }
+        return ReadingSuffixState(
+            reading: combined,
+            firstNonEmptyHasSpace: hasSpace
+        )
+    }
+}
+
+/// Dominance key collapsing backward suffixes that share identical legal predecessor sets and suffix readings.
+private struct CandidateSuffixKey: Hashable {
+    let connectionKey: Int
+    let firstNonEmptyHasSpace: Bool
+    let suffixReading: String
+}
+
+/// Backward A* search entry ordered by exact upper-bound path score (`estimatedTotalScore`).
+private struct CandidateSearchState {
+    let currentNodeID: Int
+    let suffixScore: Float
+    let estimatedTotalScore: Float
+    let suffixReading: String
+    let firstNonEmptyHasSpace: Bool
+    let isPrimaryBestPath: Bool
+    let insertionOrder: Int
+}
+
+/// Binary max-heap ordering `CandidateSearchState` by upper-bound path score, 1-best lineage, and insertion order.
+private struct CandidateStateMaxHeap {
+    var elements: [CandidateSearchState]
+
+    init() {
+        self.elements = []
+    }
+
+    @inline(__always)
+    private static func isHigherPriority(
+        _ lhs: CandidateSearchState,
+        than rhs: CandidateSearchState
+    ) -> Bool {
+        if lhs.estimatedTotalScore != rhs.estimatedTotalScore {
+            return rhs.estimatedTotalScore < lhs.estimatedTotalScore
+        }
+        if lhs.isPrimaryBestPath != rhs.isPrimaryBestPath {
+            return lhs.isPrimaryBestPath
+        }
+        return lhs.insertionOrder < rhs.insertionOrder
+    }
+
+    mutating func push(_ state: CandidateSearchState) {
+        let childIndex = elements.count
+        elements.append(state)
+        siftUp(from: childIndex)
+    }
+
+    mutating func popMax() -> CandidateSearchState? {
+        let count = elements.count
+        if count == 0 {
+            return nil
+        }
+        if count == 1 {
+            return elements.removeLast()
+        }
+        let top = elements[0]
+        elements[0] = elements.removeLast()
+        siftDown(from: 0)
+        return top
+    }
+
+    private mutating func siftUp(from startIndex: Int) {
+        var child = startIndex
+        while 0 < child {
+            let parent = (child - 1) >> 1
+            if Self.isHigherPriority(elements[child], than: elements[parent]) != true {
+                break
+            }
+            elements.swapAt(child, parent)
+            child = parent
+        }
+    }
+
+    private mutating func siftDown(from rootIndex: Int) {
+        var parent = rootIndex
+        let count = elements.count
+        while true {
+            let left = (parent << 1) + 1
+            if count <= left {
+                break
+            }
+            let right = left + 1
+            let bestChild: Int = if right < count && Self.isHigherPriority(elements[right], than: elements[left]) {
+                right
+            } else {
+                left
+            }
+            if Self.isHigherPriority(elements[bestChild], than: elements[parent]) != true {
+                break
+            }
+            elements.swapAt(parent, bestChild)
+            parent = bestChild
+        }
+    }
+}
+
+extension Lattice {
+    /// Enumerates up to `maxCount` distinct Hiragana reading candidates across valid `BOS -> EOS` paths in descending score order.
+    func decodeCandidates(maxCount: Int) -> [MecariCandidate] {
+        let length = text.count()
+        let nodeCount = nodes.count
+        if maxCount <= 0 || length == 0 || nodes[bos].deleted {
+            return []
+        }
+
+        var forwardReachable = [Bool](repeating: false, count: nodeCount)
+        var forwardScore = [Float](repeating: 0, count: nodeCount)
+        var bestPrev = [Int](repeating: -1, count: nodeCount)
+        forwardReachable[bos] = true
+
+        for endPos in 1...length {
+            for rightID in endNodes[endPos] where nodes[rightID].deleted != true {
+                var bestScore: Float = 0
+                var bestPredecessor = -1
+                let nodeScore = nodes[rightID].score
+                for leftID in prevNodes(of: rightID) where forwardReachable[leftID] {
+                    let candidateScore = forwardScore[leftID] + nodeScore
+                    if bestPredecessor < 0 || bestScore < candidateScore {
+                        bestScore = candidateScore
+                        bestPredecessor = leftID
+                    }
+                }
+                if 0 <= bestPredecessor {
+                    forwardReachable[rightID] = true
+                    forwardScore[rightID] = bestScore
+                    bestPrev[rightID] = bestPredecessor
+                }
+            }
+        }
+
+        var bestEOSScore: Float = 0
+        var bestEOSPrev = -1
+        for leftID in prevNodes(of: eos) where forwardReachable[leftID] {
+            let candidateScore = forwardScore[leftID]
+            if bestEOSPrev < 0 || bestEOSScore < candidateScore {
+                bestEOSScore = candidateScore
+                bestEOSPrev = leftID
+            }
+        }
+        if bestEOSPrev < 0 {
+            return []
+        }
+
+        var bestBoundaryScore = [Float](repeating: 0, count: length + 1)
+        var hasReachableBoundary = [Bool](repeating: false, count: length + 1)
+        for pos in 0...length {
+            var maxScoreAtPos: Float = 0
+            var foundAtPos = false
+            for leftID in endNodes[pos] where forwardReachable[leftID] {
+                let score = forwardScore[leftID]
+                if foundAtPos != true || maxScoreAtPos < score {
+                    maxScoreAtPos = score
+                    foundAtPos = true
+                }
+            }
+            bestBoundaryScore[pos] = maxScoreAtPos
+            hasReachableBoundary[pos] = foundAtPos
+        }
+
+        func maxPredecessorScore(for rightID: Int) -> Float? {
+            if isFullyConnectedLeft(rightID) {
+                let beginPos = nodes[rightID].begin
+                if hasReachableBoundary[beginPos] {
+                    return bestBoundaryScore[beginPos]
+                }
+                return nil
+            }
+            var bestConstrained: Float = 0
+            var foundConstrained = false
+            for leftID in nodes[rightID].prevConstraints where forwardReachable[leftID] {
+                let score = forwardScore[leftID]
+                if foundConstrained != true || bestConstrained < score {
+                    bestConstrained = score
+                    foundConstrained = true
+                }
+            }
+            if foundConstrained {
+                return bestConstrained
+            }
+            return nil
+        }
+
+        var nodeReadings = [String](repeating: "", count: nodeCount)
+        if 2 < nodeCount {
+            for nodeID in 2..<nodeCount where forwardReachable[nodeID] {
+                nodeReadings[nodeID] = nodes[nodeID].cleanReadingPiece()
+            }
+        }
+
+        var heap = CandidateStateMaxHeap()
+        var nextOrder = 0
+        let emptySuffix = ReadingSuffixState(
+            reading: "",
+            firstNonEmptyHasSpace: false
+        )
+
+        for leftID in prevNodes(of: eos) where forwardReachable[leftID] {
+            let isPrimary = leftID == bestEOSPrev
+            if leftID == bos {
+                heap.push(
+                    CandidateSearchState(
+                        currentNodeID: bos,
+                        suffixScore: 0,
+                        estimatedTotalScore: 0,
+                        suffixReading: "",
+                        firstNonEmptyHasSpace: false,
+                        isPrimaryBestPath: isPrimary,
+                        insertionOrder: nextOrder
+                    )
+                )
+                nextOrder += 1
+                continue
+            }
+            guard let bestPrefix = maxPredecessorScore(for: leftID) else {
+                continue
+            }
+            let leftNode = nodes[leftID]
+            let initialReading = ReadingSuffixState.prepend(
+                piece: nodeReadings[leftID],
+                hasSpace: leftNode.surfaceBegin != leftNode.begin,
+                onto: emptySuffix
+            )
+            let suffixScore = leftNode.score
+            heap.push(
+                CandidateSearchState(
+                    currentNodeID: leftID,
+                    suffixScore: suffixScore,
+                    estimatedTotalScore: bestPrefix + suffixScore,
+                    suffixReading: initialReading.reading,
+                    firstNonEmptyHasSpace: initialReading.firstNonEmptyHasSpace,
+                    isPrimaryBestPath: isPrimary,
+                    insertionOrder: nextOrder
+                )
+            )
+            nextOrder += 1
+        }
+
+        var results: [MecariCandidate] = []
+        results.reserveCapacity(maxCount)
+        var seenReadings = Set<String>()
+        var bestPoppedSuffixScore: [CandidateSuffixKey: Float] = [:]
+
+        while let state = heap.popMax() {
+            if state.currentNodeID == bos {
+                if seenReadings.contains(state.suffixReading) != true {
+                    seenReadings.insert(state.suffixReading)
+                    results.append(
+                        MecariCandidate(
+                            reading: state.suffixReading,
+                            score: state.suffixScore
+                        )
+                    )
+                    if maxCount <= results.count {
+                        break
+                    }
+                }
+                continue
+            }
+
+            let currID = state.currentNodeID
+            let connKey: Int = if isFullyConnectedLeft(currID) {
+                nodes[currID].begin
+            } else {
+                -1 * (currID + 1)
+            }
+            let domKey = CandidateSuffixKey(
+                connectionKey: connKey,
+                firstNonEmptyHasSpace: state.firstNonEmptyHasSpace,
+                suffixReading: state.suffixReading
+            )
+            if let previousBest = bestPoppedSuffixScore[domKey],
+               state.suffixScore <= previousBest {
+                continue
+            }
+            bestPoppedSuffixScore[domKey] = state.suffixScore
+
+            let primaryPrev = bestPrev[currID]
+            let currentSuffix = ReadingSuffixState(
+                reading: state.suffixReading,
+                firstNonEmptyHasSpace: state.firstNonEmptyHasSpace
+            )
+
+            for leftID in prevNodes(of: currID) where forwardReachable[leftID] {
+                let nextIsPrimary = state.isPrimaryBestPath && (leftID == primaryPrev)
+                if leftID == bos {
+                    heap.push(
+                        CandidateSearchState(
+                            currentNodeID: bos,
+                            suffixScore: state.suffixScore,
+                            estimatedTotalScore: state.suffixScore,
+                            suffixReading: state.suffixReading,
+                            firstNonEmptyHasSpace: false,
+                            isPrimaryBestPath: nextIsPrimary,
+                            insertionOrder: nextOrder
+                        )
+                    )
+                    nextOrder += 1
+                    continue
+                }
+                guard let bestPrefix = maxPredecessorScore(for: leftID) else {
+                    continue
+                }
+                let leftNode = nodes[leftID]
+                let nextReading = ReadingSuffixState.prepend(
+                    piece: nodeReadings[leftID],
+                    hasSpace: leftNode.surfaceBegin != leftNode.begin,
+                    onto: currentSuffix
+                )
+                let nextSuffixScore = leftNode.score + state.suffixScore
+                heap.push(
+                    CandidateSearchState(
+                        currentNodeID: leftID,
+                        suffixScore: nextSuffixScore,
+                        estimatedTotalScore: bestPrefix + nextSuffixScore,
+                        suffixReading: nextReading.reading,
+                        firstNonEmptyHasSpace: nextReading.firstNonEmptyHasSpace,
+                        isPrimaryBestPath: nextIsPrimary,
+                        insertionOrder: nextOrder
+                    )
+                )
+                nextOrder += 1
+            }
+        }
+
+        return results
     }
 }

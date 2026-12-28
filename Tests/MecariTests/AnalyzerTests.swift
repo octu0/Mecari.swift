@@ -137,4 +137,93 @@ struct AnalyzerTests {
         #expect(pitchTokens[0].subwords == [MecariSubword(pronunciation: "あめ", pitchAccent: MecariPitchAccent(phraseStart: true, downPitchMora: 1))])
         #expect(pitchTokens[1].subwords == [MecariSubword(pronunciation: "が", pitchAccent: MecariPitchAccent(phraseStart: false, downPitchMora: 0))])
     }
+
+    // Verifies `analyzeCandidates` returns distinct Hiragana readings with full path scores across `MJL0` and `MJLL` models.
+    @Test
+    func analyzesRankedReadingCandidatesAcrossModels() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+        let readingURL = tempDir.appendingPathComponent("mecari_candidates_reading_\(UUID().uuidString).bin")
+        let pitchURL = tempDir.appendingPathComponent("mecari_candidates_pitch_\(UUID().uuidString).bin")
+
+        let readingBytes = try TestBinaryBuilders.encodeMJL0ModelFlatBuffer(
+            outputType: .reading,
+            words: [
+                ("夢", [[PronPart.plain("ゆめ")]]),
+                ("を", [[PronPart.plain("を")]]),
+                ("抱", [[PronPart.plain("かかえ")]]),
+                ("抱い", [[PronPart.plain("だい")], [PronPart.plain("いだい")]]),
+                ("いて", [[PronPart.plain("いて")]]),
+                ("て", [[PronPart.plain("て")]])
+            ],
+            stringFeatures: [
+                ("WR:夢/ゆめ", 4.0),
+                ("WR:を/を", 3.0),
+                ("WR:抱い/だい", 6.0),
+                ("WR:抱い/いだい", 5.5),
+                ("WR:抱/かかえ", 1.0),
+                ("WR:いて/いて", 1.0),
+                ("WR:て/て", 3.5)
+            ],
+            suffixVerbalizerBytes: nil,
+            monetaryBytes: nil,
+            foreignToKanaBytes: nil
+        )
+
+        let pitchBytes = try TestBinaryBuilders.encodeMJLLModelFlatBuffer(
+            outputType: .pronunciation,
+            words: [
+                ("私", [[PronPart(pron: "わたし", accents: [0], spelling: "私")], [PronPart(pron: "わたくし", accents: [0], spelling: "私")]])
+            ],
+            nodeFeatures: [
+                ("WR:私/わたし", 5.0),
+                ("WR:私/わたくし", 3.0)
+            ],
+            accentFeatures: [
+                ("AL:^-2:W:私", 4.0)
+            ],
+            suffixVerbalizerBytes: nil,
+            monetaryBytes: nil,
+            foreignToKanaBytes: nil
+        )
+
+        try Data(readingBytes).write(to: readingURL)
+        try Data(pitchBytes).write(to: pitchURL)
+        defer {
+            try? FileManager.default.removeItem(at: readingURL)
+            try? FileManager.default.removeItem(at: pitchURL)
+        }
+
+        let readingAnalyzer = try MecariAnalyzer(modelPath: readingURL.path)
+        #expect(readingAnalyzer.analyzeCandidates("   ", maxCount: 5).isEmpty)
+        #expect(readingAnalyzer.analyzeCandidates("抱いて", maxCount: 0).isEmpty)
+
+        let daiteCandidates = readingAnalyzer.analyzeCandidates("抱いて", maxCount: 3)
+        #expect(daiteCandidates.count == 3)
+        #expect(daiteCandidates.map(\.reading) == ["だいて", "いだいて", "かかえいて"])
+        #expect(daiteCandidates[1].score < daiteCandidates[0].score)
+        #expect(daiteCandidates[2].score < daiteCandidates[1].score)
+        #expect(daiteCandidates[0].score == 9.5)
+        #expect(daiteCandidates[1].score == 9.0)
+
+        let bestSingle = readingAnalyzer.analyze("抱いて").map { $0.reading() }.joined()
+        #expect(daiteCandidates[0].reading == bestSingle)
+
+        // Includes unambiguous span scores (`夢` = 4.0 and `を` = 3.0) in the returned path score.
+        let phraseCandidates = readingAnalyzer.analyzeCandidates("夢を抱いて", maxCount: 2)
+        #expect(
+            phraseCandidates == [
+                MecariCandidate(reading: "ゆめをだいて", score: 16.5),
+                MecariCandidate(reading: "ゆめをいだいて", score: 16.0)
+            ]
+        )
+
+        let pitchAnalyzer = try MecariAnalyzer(modelPath: pitchURL.path)
+        let pitchCandidates = pitchAnalyzer.analyzeCandidates("私", maxCount: 5)
+        #expect(
+            pitchCandidates == [
+                MecariCandidate(reading: "わたし", score: 5.0),
+                MecariCandidate(reading: "わたくし", score: 3.0)
+            ]
+        )
+    }
 }

@@ -1,6 +1,6 @@
 import Mecari
 
-/// Output serialization style for `mecari-cli analyze`.
+/// Output serialization style for `MecariCLI analyze`.
 enum AnalyzeOutputFormat: String, Equatable, Sendable {
     case reading
     case katakana

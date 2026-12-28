@@ -133,4 +133,51 @@ struct CLIArgumentsTests {
             try CLIArguments.parse(["analyze", "--model", "a.bin", "--format", "xml"])
         }
     }
+
+    // Verifies `candidates` subcommand default `maxCount`, explicit `-n` / `--max-count` overrides, and invalid count rejection.
+    @Test
+    func parsesCandidatesSubcommandAndValidatesMaxCount() throws {
+        let defaultCandidates = try CLIArguments.parse([
+            "candidates",
+            "--model", "Models/mecari_readings.bin",
+            "抱いて"
+        ])
+        #expect(
+            defaultCandidates == .candidates(
+                modelPath: "Models/mecari_readings.bin",
+                maxCount: 5,
+                inputs: ["抱いて"]
+            )
+        )
+
+        let customCandidates = try CLIArguments.parse([
+            "candidates",
+            "-m", "Models/mecari_prons.bin",
+            "-n", "3",
+            "--",
+            "-抱いて"
+        ])
+        #expect(
+            customCandidates == .candidates(
+                modelPath: "Models/mecari_prons.bin",
+                maxCount: 3,
+                inputs: ["-抱いて"]
+            )
+        )
+
+        #expect(try CLIArguments.parse(["candidates", "--help"]) == .help)
+
+        #expect(throws: CLIArgumentError.missingRequiredOption("--model")) {
+            try CLIArguments.parse(["candidates", "抱いて"])
+        }
+        #expect(throws: CLIArgumentError.invalidMaxCount("0")) {
+            try CLIArguments.parse(["candidates", "--model", "a.bin", "--max-count", "0", "抱いて"])
+        }
+        #expect(throws: CLIArgumentError.invalidMaxCount("-2")) {
+            try CLIArguments.parse(["candidates", "--model", "a.bin", "-n", "-2", "抱いて"])
+        }
+        #expect(throws: CLIArgumentError.invalidMaxCount("abc")) {
+            try CLIArguments.parse(["candidates", "--model", "a.bin", "--max-count", "abc", "抱いて"])
+        }
+    }
 }

@@ -72,4 +72,108 @@ struct LatticeTests {
         #expect(indexed.offsets[expectedScalars.count] == indexed.utf8.count)
         #expect(indexed.categories[expectedScalars.count] == CharCategory.other)
     }
+
+    // Verifies ranked distinct reading enumeration, duplicate-segmentation merging, predecessor constraints, and whitespace/silence handling.
+    @Test
+    func enumeratesDistinctReadingCandidatesInDescendingScoreOrder() {
+        var lattice = Lattice(MecariText("抱いて"))
+
+        let kakae = lattice.insert(begin: 0, surfaceBegin: 0, end: 1)
+        lattice.nodes[kakae].parts = [PronPart.plain("かかえ")]
+        lattice.nodes[kakae].score = -4.5
+
+        let dai = lattice.insert(begin: 0, surfaceBegin: 0, end: 2)
+        lattice.nodes[dai].parts = [PronPart.plain("だい")]
+        lattice.nodes[dai].score = -7.0
+
+        let idai = lattice.insert(begin: 0, surfaceBegin: 0, end: 2)
+        lattice.nodes[idai].parts = [PronPart.plain("いだい")]
+        lattice.nodes[idai].score = -7.25
+
+        let moraI = lattice.insert(begin: 1, surfaceBegin: 1, end: 2)
+        lattice.nodes[moraI].parts = [PronPart.plain("い")]
+        lattice.nodes[moraI].score = -5.0
+
+        let ite = lattice.insert(begin: 1, surfaceBegin: 1, end: 3)
+        lattice.nodes[ite].parts = [PronPart.plain("いて")]
+        lattice.nodes[ite].score = -8.0
+
+        let te = lattice.insert(begin: 2, surfaceBegin: 2, end: 3)
+        lattice.nodes[te].parts = [PronPart.plain("て")]
+        lattice.nodes[te].score = -3.5
+
+        #expect(lattice.decodeCandidates(maxCount: 0).isEmpty)
+
+        // Two paths (`抱 + いて` = -12.5 and `抱 + い + て` = -13.0) share reading `かかえいて`; only -12.5 must remain.
+        let topFive = lattice.decodeCandidates(maxCount: 5)
+        #expect(
+            topFive == [
+                MecariCandidate(reading: "だいて", score: -10.5),
+                MecariCandidate(reading: "いだいて", score: -10.75),
+                MecariCandidate(reading: "かかえいて", score: -12.5)
+            ]
+        )
+
+        let topTwo = lattice.decodeCandidates(maxCount: 2)
+        #expect(
+            topTwo == [
+                MecariCandidate(reading: "だいて", score: -10.5),
+                MecariCandidate(reading: "いだいて", score: -10.75)
+            ]
+        )
+
+        let bestPathIDs = lattice.decode()
+        let bestReading = bestPathIDs.map { lattice.nodes[$0].cleanReadingPiece() }.joined()
+        #expect(topFive[0].reading == bestReading)
+
+        // Severing `dai -> te` forces candidate search to skip `だいて` while keeping `いだいて` and `かかえいて`.
+        lattice.removeEdges(from: [dai], to: [te])
+        let constrained = lattice.decodeCandidates(maxCount: 5)
+        #expect(
+            constrained == [
+                MecariCandidate(reading: "いだいて", score: -10.75),
+                MecariCandidate(reading: "かかえいて", score: -12.5)
+            ]
+        )
+
+        // Verifies silence markers (`sil-s`, `*`, `∅`) and preceding spaces match left-to-right token reading formatting.
+        var spacedLattice = Lattice(MecariText(" 、 東京 大学"))
+        let leadingComma = spacedLattice.insert(begin: 0, surfaceBegin: 1, end: 2)
+        spacedLattice.nodes[leadingComma].parts = [PronPart.plain("sil-s")]
+        spacedLattice.nodes[leadingComma].score = -1.0
+
+        let tokyo = spacedLattice.insert(begin: 2, surfaceBegin: 3, end: 5)
+        spacedLattice.nodes[tokyo].parts = [PronPart.plain("とう きょう"), PronPart.plain(SpecialPron.empty)]
+        spacedLattice.nodes[tokyo].score = -2.0
+
+        let daigaku = spacedLattice.insert(begin: 5, surfaceBegin: 6, end: 8)
+        spacedLattice.nodes[daigaku].parts = [PronPart.plain("だいがく")]
+        spacedLattice.nodes[daigaku].score = -3.0
+
+        let spacedCandidates = spacedLattice.decodeCandidates(maxCount: 3)
+        #expect(
+            spacedCandidates == [
+                MecariCandidate(reading: "とうきょう だいがく", score: -6.0)
+            ]
+        )
+
+        // Multi-segmentation identical-kana lattice collapses equivalent suffixes to a single distinct candidate.
+        var kanaLattice = Lattice(MecariText("ああああああ"))
+        for begin in 0..<6 {
+            let single = kanaLattice.insert(begin: begin, surfaceBegin: begin, end: begin + 1)
+            kanaLattice.nodes[single].parts = [PronPart.plain("あ")]
+            kanaLattice.nodes[single].score = -2.0
+            if (begin + 2) <= 6 {
+                let pair = kanaLattice.insert(begin: begin, surfaceBegin: begin, end: begin + 2)
+                kanaLattice.nodes[pair].parts = [PronPart.plain("ああ")]
+                kanaLattice.nodes[pair].score = -1.5
+            }
+        }
+        let kanaCandidates = kanaLattice.decodeCandidates(maxCount: 5)
+        #expect(
+            kanaCandidates == [
+                MecariCandidate(reading: "ああああああ", score: -4.5)
+            ]
+        )
+    }
 }

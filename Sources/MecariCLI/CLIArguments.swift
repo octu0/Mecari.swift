@@ -1,10 +1,10 @@
-/// Alignment mode for `mecari-cli align-pron`.
+/// Alignment mode for `MecariCLI align-pron`.
 enum PronAlignMode: String, Equatable, Sendable {
     case exact
     case robust
 }
 
-/// Conversion mode for `mecari-cli convert-pron`.
+/// Conversion mode for `MecariCLI convert-pron`.
 enum PronConvertMode: String, Equatable, Sendable {
     case tts
     case tenji
@@ -12,7 +12,7 @@ enum PronConvertMode: String, Equatable, Sendable {
     case furigana
 }
 
-/// Argument parsing failures surfaced by `mecari-cli`.
+/// Argument parsing failures surfaced by `MecariCLI`.
 enum CLIArgumentError: Error, Equatable, Sendable {
     case missingSubcommand
     case unknownSubcommand(String)
@@ -21,22 +21,24 @@ enum CLIArgumentError: Error, Equatable, Sendable {
     case invalidModelKind(String)
     case invalidOutputFormat(String)
     case invalidConvertMode(String)
+    case invalidMaxCount(String)
     case missingRequiredOption(String)
     case malformedTabSeparatedInput(String)
 }
 
-/// Parsed command invocation for `mecari-cli`.
+/// Parsed command invocation for `MecariCLI`.
 enum CLICommand: Equatable, Sendable {
     case help
     case download(tag: String, kinds: [MecariModelKind], outputPath: String)
     case analyze(modelPath: String, format: AnalyzeOutputFormat, inputs: [String])
+    case candidates(modelPath: String, maxCount: Int, inputs: [String])
     case transliterate(modelPath: String, words: [String])
     case alignPron(modelPath: String, mode: PronAlignMode, inputs: [String])
     case convertPron(modelPath: String, mode: PronConvertMode, inputs: [String])
     case dumpLattice(modelPath: String, inputs: [String])
 }
 
-/// Hand-written deterministic parser for `mecari-cli` subcommands and flags.
+/// Hand-written deterministic parser for `MecariCLI` subcommands and flags.
 enum CLIArguments {
     static func parse(_ arguments: [String]) throws -> CLICommand {
         guard let head = arguments.first else {
@@ -50,6 +52,8 @@ enum CLIArguments {
             return try parseDownload(tail)
         case "analyze":
             return try parseAnalyze(tail)
+        case "candidates":
+            return try parseCandidates(tail)
         case "transliterate":
             return try parseTransliterate(tail)
         case "align-pron":
@@ -170,6 +174,51 @@ enum CLIArguments {
         return .analyze(
             modelPath: resolvedModel,
             format: format,
+            inputs: inputs
+        )
+    }
+
+    private static func parseCandidates(_ args: [String]) throws -> CLICommand {
+        var modelPath: String? = nil
+        var maxCount = 5
+        var inputs: [String] = []
+        var parsingOptions = true
+
+        var index = 0
+        while index < args.count {
+            let arg = args[index]
+            if parsingOptions && arg == "--" {
+                parsingOptions = false
+                index += 1
+                continue
+            }
+            if parsingOptions && arg.hasPrefix("-") {
+                switch arg {
+                case "--help", "-h":
+                    return .help
+                case "--model", "-m":
+                    modelPath = try nextValue(in: args, after: &index, option: arg)
+                case "--max-count", "-n":
+                    let rawCount = try nextValue(in: args, after: &index, option: arg)
+                    guard let parsedCount = Int(rawCount), 1 <= parsedCount else {
+                        throw CLIArgumentError.invalidMaxCount(rawCount)
+                    }
+                    maxCount = parsedCount
+                default:
+                    throw CLIArgumentError.unknownOption(arg)
+                }
+            } else {
+                inputs.append(arg)
+            }
+            index += 1
+        }
+
+        guard let resolvedModel = modelPath, resolvedModel.isEmpty != true else {
+            throw CLIArgumentError.missingRequiredOption("--model")
+        }
+        return .candidates(
+            modelPath: resolvedModel,
+            maxCount: maxCount,
             inputs: inputs
         )
     }
@@ -337,12 +386,13 @@ enum CLIArguments {
     static func usageText() -> String {
         """
         USAGE:
-          mecari-cli download [--tag <tag>] [--model <prons|readings|tenji|prons-pitch|readings-pitch|foreign-to-kana|pron-aligner|all>] [--all] [--output <dir>]
-          mecari-cli analyze --model <path/to/model.bin> [--format <reading|katakana|mcorpus|ltsv|tsv>] [text...]
-          mecari-cli transliterate --model <path/to/mecari_foreign_to_kana.bin> [word...]
-          mecari-cli align-pron --model <path/to/mecari_pron_aligner.bin> [--robust] [<surface>\\t<pron>...]
-          mecari-cli convert-pron --model <path/to/mecari_pron_aligner.bin> [--mode <tts|tenji|ha-to-wa|furigana>] [<surface>\\t<reading>...]
-          mecari-cli dump-lattice --model <path/to/model.bin> [text...]
+          MecariCLI download [--tag <tag>] [--model <prons|readings|tenji|prons-pitch|readings-pitch|foreign-to-kana|pron-aligner|all>] [--all] [--output <dir>]
+          MecariCLI analyze --model <path/to/model.bin> [--format <reading|katakana|mcorpus|ltsv|tsv>] [text...]
+          MecariCLI candidates --model <path/to/model.bin> [--max-count <n>] [text...]
+          MecariCLI transliterate --model <path/to/mecari_foreign_to_kana.bin> [word...]
+          MecariCLI align-pron --model <path/to/mecari_pron_aligner.bin> [--robust] [<surface>\\t<pron>...]
+          MecariCLI convert-pron --model <path/to/mecari_pron_aligner.bin> [--mode <tts|tenji|ha-to-wa|furigana>] [<surface>\\t<reading>...]
+          MecariCLI dump-lattice --model <path/to/model.bin> [text...]
         """
     }
 }

@@ -5,14 +5,14 @@ struct PluginExecutionError: Error, Sendable {
     let status: Int32
 
     func message() -> String {
-        "mecari-cli download exited with non-zero status \(status)"
+        "MecariCLI download exited with non-zero status \(status)"
     }
 }
 
 @main
 struct DownloadMecariModelsPlugin: CommandPlugin {
     func performCommand(context: PluginContext, arguments: [String]) async throws {
-        let cliTool = try context.tool(named: "mecari-cli")
+        let cliTool = try context.tool(named: "MecariCLI")
         let specifiesOutput = arguments.contains("--output") || arguments.contains("-o")
         let specifiesHelp = arguments.contains("--help") || arguments.contains("-h")
         var forwarded = ["download"] + arguments

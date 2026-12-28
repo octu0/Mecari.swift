@@ -13,7 +13,7 @@ let package = Package(
             targets: ["Mecari"]
         ),
         .executable(
-            name: "mecari-cli",
+            name: "MecariCLI",
             targets: ["MecariCLI"]
         ),
         .plugin(
